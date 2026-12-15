@@ -27,6 +27,9 @@
           <button class="tab" data-tab="build" role="tab" type="button">
             Билд на раунд
           </button>
+          <button class="tab" data-tab="challenges" role="tab" type="button">
+            Испытания
+          </button>
         </nav>
       </header>
 
@@ -126,6 +129,40 @@
         </p>
 
         <div class="ability-grid" id="abilityGrid"></div>
+      </section>
+
+      <!-- ============ ИСПЫТАНИЯ ============ -->
+      <section class="view" id="challengeView" data-view="challenges" hidden>
+        <article class="challenge-card is-empty" id="challengeCard" aria-live="polite">
+          <header class="challenge-card__head">
+            <span class="challenge-card__tag">Испытание на раунд</span>
+            <span class="challenge-card__cat" id="challengeCat" hidden></span>
+            <span class="challenge-card__num" id="challengeNum"></span>
+          </header>
+          <div class="challenge-card__body">
+            <span class="challenge-card__mark" id="challengeMark" aria-hidden="true">?</span>
+            <h2 class="challenge-card__title" id="challengeTitle">Случайное испытание</h2>
+            <p class="challenge-card__text" id="challengeText">
+              Нажми «Бросить испытание», и игра выберет челлендж на следующий раунд.
+            </p>
+          </div>
+          <footer class="challenge-card__foot">
+            <span class="challenge-card__hint" id="challengeHint"></span>
+          </footer>
+        </article>
+
+        <div class="challenge-actions">
+          <button class="spin" id="challengeBtn" type="button">
+            Бросить испытание <kbd>Space</kbd>
+          </button>
+        </div>
+
+        <section class="history challenge-history">
+          <div class="history__head">
+            <h3>Последние испытания</h3>
+          </div>
+          <ol class="history__list" id="challengeHistoryList"></ol>
+        </section>
       </section>
 
       <footer class="foot">

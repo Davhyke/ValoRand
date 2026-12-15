@@ -45,8 +45,133 @@
     Passive: "P",
   };
 
+  // Испытания на раунд. Чтобы добавить новое — просто допиши объект в массив.
+  const CHALLENGES = [
+    {
+      id: "pistol-round",
+      tag: "Оружие",
+      title: "Пистолетный раунд",
+      text: "Никакого основного оружия: весь раунд играй только пистолетами.",
+    },
+    {
+      id: "one-gun",
+      tag: "Оружие",
+      title: "Один ствол навсегда",
+      text: "Выбери оружие в начале раунда и не меняй его до конца — даже на подобранное.",
+    },
+    {
+      id: "sniper-patrol",
+      tag: "Оружие",
+      title: "Снайперский патруль",
+      text: "Весь раунд играй только со снайперской винтовкой. Нет снайперки — бери Sheriff.",
+    },
+    {
+      id: "shotgun-close",
+      tag: "Оружие",
+      title: "Дробовик в упор",
+      text: "Возьми Shorty, Judge или Bucky и не стреляй с дистанции дальше восьми метров.",
+    },
+    {
+      id: "polite-shooter",
+      tag: "Точность",
+      title: "Вежливый стрелок",
+      text: "Не стреляй первым: открывай огонь только после первого выстрела врага.",
+    },
+    {
+      id: "single-fire",
+      tag: "Точность",
+      title: "Только одиночными",
+      text: "Стреляй исключительно одиночными выстрелами, без автоматического огня.",
+    },
+    {
+      id: "no-ads",
+      tag: "Точность",
+      title: "Без прицела",
+      text: "Не используй прицеливание (ПКМ) до конца раунда.",
+    },
+    {
+      id: "jump-kill",
+      tag: "Точность",
+      title: "В прыжке",
+      text: "Сделай хотя бы одно убийство, находясь в прыжке.",
+    },
+    {
+      id: "no-scope",
+      tag: "Точность",
+      title: "No-scope",
+      text: "Сделай убийство со снайперской винтовки без прицеливания.",
+    },
+    {
+      id: "eco-round",
+      tag: "Экономика",
+      title: "Экономный раунд",
+      text: "Не покупай ничего в этом раунде — играй тем, что осталось с прошлого.",
+    },
+    {
+      id: "no-armor",
+      tag: "Экономика",
+      title: "Без брони",
+      text: "Не покупай броню, даже если кредитов хватает.",
+    },
+    {
+      id: "budget-1000",
+      tag: "Экономика",
+      title: "Бюджет 1000",
+      text: "Потрать в этом раунде не больше 1000 кредитов.",
+    },
+    {
+      id: "walk-only",
+      tag: "Движение",
+      title: "Только шагом",
+      text: "Не отпускай Shift: весь раунд двигайся только шагом, без бега.",
+    },
+    {
+      id: "crouch-round",
+      tag: "Движение",
+      title: "На корточках",
+      text: "Проведи весь раунд на корточках: ни бега, ни прыжков.",
+    },
+    {
+      id: "ability-kill",
+      tag: "Способности",
+      title: "Сила способностей",
+      text: "Убей хотя бы одного врага способностью или ультимейтом, не стреляя в него.",
+    },
+    {
+      id: "ult-in-play",
+      tag: "Способности",
+      title: "Ультимейт в бой",
+      text: "Используй ультимейт до конца раунда, как только он накопится.",
+    },
+    {
+      id: "no-flash",
+      tag: "Способности",
+      title: "Без флешек",
+      text: "Не используй ослепляющие способности весь раунд.",
+    },
+    {
+      id: "anchor",
+      tag: "Позиция",
+      title: "Якорь",
+      text: "Выбери точку A или B в начале раунда и не покидай её до конца.",
+    },
+    {
+      id: "swap-site",
+      tag: "Позиция",
+      title: "Смена точки",
+      text: "Начни раунд на одной точке, а через 30 секунд обязательно перейди на другую.",
+    },
+    {
+      id: "back-to-back",
+      tag: "Команда",
+      title: "Спина к спине",
+      text: "Держись не дальше пяти метров от ближайшего союзника весь раунд.",
+    },
+  ];
+
   const STORAGE_KEY = "valorand:v1";
   const HISTORY_LIMIT = 20;
+  const CHALLENGE_HISTORY_LIMIT = 8;
 
   const state = {
     tab: "roll",
@@ -57,10 +182,13 @@
     currentAgent: null,
     build: null,
     history: [],
+    challenge: null,
+    challengeHistory: [],
   };
 
   let spinning = false;
   let building = false;
+  let challengeRolling = false;
   let pickerMode = "pool";
 
   const $ = (sel) => document.querySelector(sel);
@@ -108,6 +236,16 @@
     agentPicker: $("#agentPicker"),
     agentsAll: $("#agentsAll"),
     agentsNone: $("#agentsNone"),
+    challengeView: $("#challengeView"),
+    challengeCard: $("#challengeCard"),
+    challengeCat: $("#challengeCat"),
+    challengeNum: $("#challengeNum"),
+    challengeMark: $("#challengeMark"),
+    challengeTitle: $("#challengeTitle"),
+    challengeText: $("#challengeText"),
+    challengeHint: $("#challengeHint"),
+    challengeBtn: $("#challengeBtn"),
+    challengeHistoryList: $("#challengeHistoryList"),
   };
 
   /* ---------- состояние ---------- */
@@ -121,7 +259,7 @@
     }
     if (!saved || typeof saved !== "object") return;
 
-    if (saved.tab === "build" || saved.tab === "roll") state.tab = saved.tab;
+    if (["build", "challenges", "roll"].includes(saved.tab)) state.tab = saved.tab;
     if (["both", "agent", "weapon"].includes(saved.mode)) state.mode = saved.mode;
     if (Array.isArray(saved.roles)) {
       state.roles = saved.roles.filter((id) => roles.some((r) => r.id === id));
@@ -146,6 +284,14 @@
       state.history = saved.history
         .filter((h) => h && typeof h === "object")
         .slice(0, HISTORY_LIMIT);
+    }
+    if (typeof saved.challenge === "string" && CHALLENGES.some((c) => c.id === saved.challenge)) {
+      state.challenge = saved.challenge;
+    }
+    if (Array.isArray(saved.challengeHistory)) {
+      state.challengeHistory = saved.challengeHistory
+        .filter((id) => CHALLENGES.some((c) => c.id === id))
+        .slice(0, CHALLENGE_HISTORY_LIMIT);
     }
   }
 
@@ -189,7 +335,7 @@
       closePicker();
       return;
     }
-    if (state.tab === "build") {
+    if (state.tab !== "roll") {
       haptic("selection");
       setTab("roll");
     }
@@ -197,7 +343,7 @@
 
   function syncTelegramBack() {
     if (!inTelegram || !tg.BackButton) return;
-    const show = !el.modal.hidden || state.tab === "build";
+    const show = !el.modal.hidden || state.tab !== "roll";
     tgCall(() => (show ? tg.BackButton.show() : tg.BackButton.hide()));
   }
 
@@ -736,6 +882,125 @@
     haptic("notify", "success");
   }
 
+  /* ---------- испытания на раунд ---------- */
+
+  function challengeById(id) {
+    return CHALLENGES.find((c) => c.id === id) || null;
+  }
+
+  function renderChallenge(challenge) {
+    const has = !!challenge;
+    el.challengeCard.classList.toggle("is-empty", !has);
+    el.challengeCat.hidden = !has;
+    el.challengeMark.hidden = has;
+    el.challengeHint.textContent = `В пуле ${CHALLENGES.length} испытаний`;
+
+    if (!has) {
+      el.challengeCat.textContent = "";
+      el.challengeTitle.textContent = "Случайное испытание";
+      el.challengeText.textContent =
+        "Нажми «Бросить испытание», и игра выберет челлендж на следующий раунд.";
+      el.challengeNum.textContent = "";
+      return;
+    }
+
+    el.challengeCat.textContent = challenge.tag;
+    el.challengeTitle.textContent = challenge.title;
+    el.challengeText.textContent = challenge.text;
+    el.challengeNum.textContent = `#${CHALLENGES.indexOf(challenge) + 1} из ${CHALLENGES.length}`;
+  }
+
+  function renderChallengeHistory() {
+    el.challengeHistoryList.innerHTML = "";
+
+    const items = state.challengeHistory.map(challengeById).filter(Boolean);
+    if (!items.length) {
+      const li = document.createElement("li");
+      li.className = "history__empty";
+      li.textContent = "Пока пусто — брось испытание!";
+      el.challengeHistoryList.appendChild(li);
+      return;
+    }
+
+    items.forEach((challenge) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.className = "hist hist--challenge";
+      btn.type = "button";
+      btn.title = challenge.text;
+
+      const tag = document.createElement("span");
+      tag.className = "hist__tag";
+      tag.textContent = challenge.tag;
+
+      const name = document.createElement("span");
+      name.className = "hist__name";
+      name.textContent = challenge.title;
+
+      btn.append(tag, name);
+      btn.addEventListener("click", () => {
+        if (challengeRolling) return;
+        haptic("selection");
+        state.challenge = challenge.id;
+        save();
+        renderChallenge(challenge);
+        flashCard(el.challengeCard);
+      });
+
+      li.appendChild(btn);
+      el.challengeHistoryList.appendChild(li);
+    });
+  }
+
+  function spinChallenge() {
+    if (challengeRolling) return;
+
+    // Не выдаём то же испытание два раза подряд.
+    const current = challengeById(state.challenge);
+    const pool = CHALLENGES.filter((c) => !current || c.id !== current.id);
+    const final = randomOf(pool.length ? pool : CHALLENGES);
+
+    challengeRolling = true;
+    el.challengeBtn.disabled = true;
+    el.challengeCard.classList.add("is-rolling");
+    el.challengeCard.classList.remove("is-landed");
+    haptic("impact", "medium");
+
+    const started = performance.now();
+    const duration = 1000;
+
+    function step() {
+      const progress = Math.min(1, (performance.now() - started) / duration);
+
+      if (progress < 1) {
+        renderChallenge(randomOf(CHALLENGES));
+        el.challengeNum.textContent = "";
+        setTimeout(step, 55 + 240 * Math.pow(progress, 3));
+        return;
+      }
+
+      setTimeout(() => {
+        renderChallenge(final);
+        el.challengeCard.classList.remove("is-rolling");
+        flashCard(el.challengeCard);
+
+        state.challenge = final.id;
+        state.challengeHistory = [
+          final.id,
+          ...state.challengeHistory.filter((id) => id !== final.id),
+        ].slice(0, CHALLENGE_HISTORY_LIMIT);
+        save();
+        renderChallengeHistory();
+
+        challengeRolling = false;
+        el.challengeBtn.disabled = false;
+        haptic("notify", "success");
+      }, 110);
+    }
+
+    step();
+  }
+
   /* ---------- выбор агентов ---------- */
 
   function setDisabled(id, disabled) {
@@ -837,7 +1102,7 @@
   /* ---------- вкладки ---------- */
 
   function setTab(tab) {
-    state.tab = tab === "build" ? "build" : "roll";
+    state.tab = tab === "build" || tab === "challenges" ? tab : "roll";
     save();
 
     document.querySelectorAll(".tab").forEach((btn) => {
@@ -845,6 +1110,7 @@
     });
     el.rollView.hidden = state.tab !== "roll";
     el.buildView.hidden = state.tab !== "build";
+    el.challengeView.hidden = state.tab !== "challenges";
 
     if (state.tab === "build") {
       if (!state.currentAgent) {
@@ -879,6 +1145,7 @@
 
     el.spin.addEventListener("click", spin);
     el.buildSpin.addEventListener("click", spinBuild);
+    el.challengeBtn.addEventListener("click", spinChallenge);
 
     el.pickAgentBtn.addEventListener("click", () => openPicker("pool"));
     el.poolEditBtn.addEventListener("click", () => openPicker("pool"));
@@ -928,13 +1195,19 @@
 
       const tag = (e.target.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
-      if (tag === "button" && e.target !== el.spin && e.target !== el.buildSpin) {
+      if (
+        tag === "button" &&
+        e.target !== el.spin &&
+        e.target !== el.buildSpin &&
+        e.target !== el.challengeBtn
+      ) {
         // пробел на сфокусированной кнопке пусть работает как обычный клик
         return;
       }
 
       e.preventDefault();
       if (state.tab === "build") spinBuild();
+      else if (state.tab === "challenges") spinChallenge();
       else spin();
     });
   }
@@ -978,6 +1251,8 @@
   renderHistory();
   resetCards();
   renderBuildAgent();
+  renderChallenge(challengeById(state.challenge));
+  renderChallengeHistory();
   setTab(state.tab);
   bind();
   initTelegram();

@@ -1,0 +1,994 @@
+(function () {
+  "use strict";
+
+  const { agents, weapons, roles } = window.VALO_DATA;
+
+  const CATEGORY_LABELS = {
+    Sidearm: "Пистолеты",
+    SMG: "ПП",
+    Shotgun: "Дробовики",
+    Rifle: "Винтовки",
+    Sniper: "Снайперские",
+    Heavy: "Тяжёлое",
+  };
+
+  const CATEGORY_ORDER = ["Sidearm", "SMG", "Shotgun", "Rifle", "Sniper", "Heavy"];
+
+  // Официальные русские названия оружия (для новых стволов оставляем оригинал).
+  const WEAPON_RU = {
+    Classic: "Классик",
+    Shorty: "Коротыш",
+    Frenzy: "Френзи",
+    Ghost: "Призрак",
+    Bandit: "Бандит",
+    Sheriff: "Шериф",
+    Bucky: "Баки",
+    Marshal: "Маршал",
+    Stinger: "Стингер",
+    Ares: "Арес",
+    Spectre: "Спектр",
+    Judge: "Судья",
+    Bulldog: "Бульдог",
+    Guardian: "Стражник",
+    Outlaw: "Изгой",
+    Phantom: "Фантом",
+    Vandal: "Вандал",
+    Odin: "Один",
+    Operator: "Оператор",
+  };
+
+  const SLOT_KEY = {
+    Grenade: "C",
+    Ability1: "Q",
+    Ability2: "E",
+    Ultimate: "X",
+    Passive: "P",
+  };
+
+  const STORAGE_KEY = "valorand:v1";
+  const HISTORY_LIMIT = 20;
+
+  const state = {
+    tab: "roll",
+    mode: "both",
+    roles: [],
+    categories: [],
+    disabledAgents: [],
+    currentAgent: null,
+    build: null,
+    history: [],
+  };
+
+  let spinning = false;
+  let building = false;
+  let pickerMode = "pool";
+
+  const $ = (sel) => document.querySelector(sel);
+
+  const tg =
+    window.Telegram && window.Telegram.WebApp
+      ? window.Telegram.WebApp
+      : null;
+  const inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
+
+  const el = {
+    rollView: $("#rollView"),
+    buildView: $("#buildView"),
+    board: $("#board"),
+    agentCard: $("#agentCard"),
+    weaponCard: $("#weaponCard"),
+    agentImg: $("#agentImg"),
+    agentName: $("#agentName"),
+    agentSub: $("#agentSub"),
+    agentRoleIcon: $("#agentRoleIcon"),
+    agentPlaceholder: $("#agentPlaceholder"),
+    weaponImg: $("#weaponImg"),
+    weaponName: $("#weaponName"),
+    weaponSub: $("#weaponSub"),
+    weaponPlaceholder: $("#weaponPlaceholder"),
+    agentCount: $("#agentCount"),
+    weaponCount: $("#weaponCount"),
+    spin: $("#spinBtn"),
+    buildSpin: $("#buildSpinBtn"),
+    roleChips: $("#roleChips"),
+    catChips: $("#catChips"),
+    poolInfo: $("#poolInfo"),
+    poolEditBtn: $("#poolEditBtn"),
+    pickAgentBtn: $("#pickAgentBtn"),
+    pickBuildAgentBtn: $("#pickBuildAgentBtn"),
+    historyList: $("#historyList"),
+    clearBtn: $("#clearBtn"),
+    buildAgent: $("#buildAgent"),
+    buildNote: $("#buildNote"),
+    abilityGrid: $("#abilityGrid"),
+    modal: $("#agentModal"),
+    modalTitle: $("#agentModalTitle"),
+    modalDesc: $("#agentModalDesc"),
+    modalBulk: $("#modalBulk"),
+    agentPicker: $("#agentPicker"),
+    agentsAll: $("#agentsAll"),
+    agentsNone: $("#agentsNone"),
+  };
+
+  /* ---------- состояние ---------- */
+
+  function load() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    } catch {
+      saved = null;
+    }
+    if (!saved || typeof saved !== "object") return;
+
+    if (saved.tab === "build" || saved.tab === "roll") state.tab = saved.tab;
+    if (["both", "agent", "weapon"].includes(saved.mode)) state.mode = saved.mode;
+    if (Array.isArray(saved.roles)) {
+      state.roles = saved.roles.filter((id) => roles.some((r) => r.id === id));
+    }
+    if (Array.isArray(saved.categories)) {
+      state.categories = saved.categories.filter((c) =>
+        weapons.some((w) => w.category === c)
+      );
+    }
+    if (Array.isArray(saved.disabledAgents)) {
+      state.disabledAgents = saved.disabledAgents.filter((id) =>
+        agents.some((a) => a.id === id)
+      );
+    }
+    if (typeof saved.currentAgent === "string" && agents.some((a) => a.id === saved.currentAgent)) {
+      state.currentAgent = saved.currentAgent;
+    }
+    if (saved.build && agents.some((a) => a.id === saved.build.agentId)) {
+      state.build = saved.build;
+    }
+    if (Array.isArray(saved.history)) {
+      state.history = saved.history
+        .filter((h) => h && typeof h === "object")
+        .slice(0, HISTORY_LIMIT);
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      /* приватный режим — не страшно */
+    }
+  }
+
+  /* ---------- Telegram Web App ---------- */
+
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function tgCall(fn) {
+    if (!inTelegram) return;
+    try {
+      fn();
+    } catch (err) {
+      /* метод недоступен в этой версии Telegram */
+    }
+  }
+
+  function haptic(type, style) {
+    if (!inTelegram || !tg.HapticFeedback) return;
+    try {
+      if (type === "impact") tg.HapticFeedback.impactOccurred(style || "light");
+      else if (type === "selection") tg.HapticFeedback.selectionChanged();
+      else if (type === "notify") {
+        tg.HapticFeedback.notificationOccurred(style || "success");
+      }
+    } catch (err) {
+      /* haptic недоступен */
+    }
+  }
+
+  function onTelegramBack() {
+    if (!el.modal.hidden) {
+      haptic("selection");
+      closePicker();
+      return;
+    }
+    if (state.tab === "build") {
+      haptic("selection");
+      setTab("roll");
+    }
+  }
+
+  function syncTelegramBack() {
+    if (!inTelegram || !tg.BackButton) return;
+    const show = !el.modal.hidden || state.tab === "build";
+    tgCall(() => (show ? tg.BackButton.show() : tg.BackButton.hide()));
+  }
+
+  function initTelegram() {
+    if (!inTelegram) return;
+
+    tgCall(() => tg.ready());
+    tgCall(() => tg.expand());
+    tgCall(() => tg.disableVerticalSwipes && tg.disableVerticalSwipes());
+    tgCall(() => tg.setHeaderColor && tg.setHeaderColor("#0b141c"));
+    tgCall(() => tg.setBackgroundColor && tg.setBackgroundColor("#0b141c"));
+    tgCall(() => tg.setBottomBarColor && tg.setBottomBarColor("#0b141c"));
+
+    try {
+      if (tg.onEvent) tg.onEvent("backButtonClicked", onTelegramBack);
+    } catch (err) {
+      /* старая версия клиента */
+    }
+
+    syncTelegramBack();
+  }
+
+  /* ---------- экран загрузки ---------- */
+
+  const BOOT_MIN_MS = 1000;
+  const BOOT_HOLD_MS = 220;
+
+  const boot = {
+    el: document.getElementById("boot"),
+    bar: document.getElementById("bootBar"),
+    fill: document.getElementById("bootFill"),
+    percent: document.getElementById("bootPercent"),
+    started: performance.now(),
+    target: 0,
+    shown: 0,
+    ready: false,
+    finishAt: 0,
+    finished: false,
+  };
+
+  function setBootProgress(ratio) {
+    if (boot.ready) return;
+    boot.target = Math.max(boot.target, Math.min(1, Math.max(0, ratio)));
+  }
+
+  function finishBoot() {
+    if (boot.finished || !boot.el) return;
+    boot.finished = true;
+    boot.el.classList.add("is-done");
+    setTimeout(() => boot.el && boot.el.remove(), 500);
+  }
+
+  function renderBoot(now) {
+    if (boot.finished) return;
+
+    const elapsed = now - boot.started;
+    // Полоска не доходит до 100% раньше BOOT_MIN_MS, даже если всё уже загружено.
+    const allowed = Math.min(1, elapsed / BOOT_MIN_MS);
+    const goal = Math.min(boot.target, allowed);
+
+    if (goal > boot.shown) {
+      boot.shown = Math.min(goal, boot.shown + 0.045);
+    }
+
+    const pct = Math.round(boot.shown * 100);
+    if (boot.fill) boot.fill.style.width = `${(boot.shown * 100).toFixed(1)}%`;
+    if (boot.percent) boot.percent.textContent = `${pct}%`;
+    if (boot.bar) boot.bar.setAttribute("aria-valuenow", String(pct));
+
+    if (boot.ready && boot.shown >= 0.999) {
+      boot.shown = 1;
+      if (!boot.finishAt) boot.finishAt = now + BOOT_HOLD_MS;
+      if (now >= boot.finishAt) {
+        finishBoot();
+        return;
+      }
+    }
+
+    requestAnimationFrame(renderBoot);
+  }
+
+  /* ---------- утилиты ---------- */
+
+  const randomOf = (list) => list[Math.floor(Math.random() * list.length)];
+
+  const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+
+  function shuffle(list) {
+    const copy = list.slice();
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  // Способности, которые участвуют в билде на раунд:
+  // пассивка всегда активна, ультимейт копится отдельно — их не крутим.
+  const roundAbilities = (agent) =>
+    (agent.abilities || []).filter(
+      (ab) => ab.slot !== "Passive" && ab.slot !== "Ultimate"
+    );
+
+  /* ---------- пулы ---------- */
+
+  function poolAgents() {
+    return agents.filter(
+      (a) =>
+        !state.disabledAgents.includes(a.id) &&
+        (!state.roles.length || (a.role && state.roles.includes(a.role.id)))
+    );
+  }
+
+  function poolWeapons() {
+    return state.categories.length
+      ? weapons.filter((w) => state.categories.includes(w.category))
+      : weapons.slice();
+  }
+
+  /* ---------- карточки прокрута ---------- */
+
+  function renderAgent(agent) {
+    if (!agent) {
+      el.agentImg.hidden = true;
+      el.agentPlaceholder.hidden = false;
+      el.agentName.textContent = "—";
+      el.agentSub.textContent = "Нажми «Крутить»";
+      el.agentRoleIcon.hidden = true;
+      return;
+    }
+    el.agentImg.src = agent.icon;
+    el.agentImg.alt = agent.name;
+    el.agentImg.hidden = false;
+    el.agentPlaceholder.hidden = true;
+    el.agentName.textContent = agent.name;
+    el.agentSub.textContent = agent.role ? agent.role.name : "Агент";
+
+    if (agent.roleIcon) {
+      el.agentRoleIcon.src = agent.roleIcon;
+      el.agentRoleIcon.alt = agent.role ? agent.role.name : "";
+      el.agentRoleIcon.hidden = false;
+    } else {
+      el.agentRoleIcon.hidden = true;
+    }
+  }
+
+  function renderWeapon(weapon) {
+    if (!weapon) {
+      el.weaponImg.hidden = true;
+      el.weaponPlaceholder.hidden = false;
+      el.weaponName.textContent = "—";
+      el.weaponSub.textContent = "Нажми «Крутить»";
+      return;
+    }
+    el.weaponImg.src = weapon.icon;
+    el.weaponImg.alt = weapon.name;
+    el.weaponImg.hidden = false;
+    el.weaponPlaceholder.hidden = true;
+
+    el.weaponName.textContent = WEAPON_RU[weapon.name] || weapon.name;
+    el.weaponName.title = weapon.name;
+
+    const parts = [CATEGORY_LABELS[weapon.category] || weapon.category];
+    parts.push(weapon.cost ? `${weapon.cost} кр.` : "бесплатно");
+    el.weaponSub.textContent = parts.join(" · ");
+  }
+
+  function applyAgent(agent) {
+    if (!agent) return;
+    renderAgent(agent);
+    state.currentAgent = agent.id;
+    renderBuildAgent();
+    save();
+  }
+
+  function resetCards() {
+    el.agentImg.hidden = true;
+    el.agentPlaceholder.hidden = false;
+    el.agentName.textContent = "—";
+    el.agentSub.textContent = "Нажми «Крутить»";
+    el.agentRoleIcon.hidden = true;
+
+    el.weaponImg.hidden = true;
+    el.weaponPlaceholder.hidden = false;
+    el.weaponName.textContent = "—";
+    el.weaponSub.textContent = "Нажми «Крутить»";
+  }
+
+  /* ---------- счётчики и фильтры ---------- */
+
+  function renderCounts() {
+    const pa = poolAgents().length;
+    const pw = poolWeapons().length;
+    el.agentCount.textContent = `${pa} из ${agents.length}`;
+    el.weaponCount.textContent = `${pw} из ${weapons.length}`;
+
+    const available =
+      state.mode === "agent" ? pa : state.mode === "weapon" ? pw : Math.min(pa, pw);
+    el.spin.disabled = spinning || available === 0;
+
+    el.poolInfo.textContent =
+      pa === agents.length ? `все ${agents.length}` : `${pa} из ${agents.length}`;
+  }
+
+  function renderMode() {
+    el.board.dataset.mode = state.mode;
+    document.querySelectorAll(".mode").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.mode === state.mode);
+    });
+  }
+
+  function renderChips() {
+    el.roleChips.innerHTML = "";
+    roles.forEach((role) => {
+      const btn = document.createElement("button");
+      btn.className = "chip";
+      btn.type = "button";
+      btn.dataset.role = role.id;
+      const icon = document.createElement("img");
+      icon.src = role.icon;
+      icon.alt = "";
+      const label = document.createElement("span");
+      label.textContent = role.name;
+      btn.append(icon, label);
+      btn.classList.toggle("is-active", state.roles.includes(role.id));
+      btn.addEventListener("click", () => {
+        toggleInArray(state.roles, role.id);
+        save();
+        renderChips();
+        renderCounts();
+      });
+      el.roleChips.appendChild(btn);
+    });
+
+    el.catChips.innerHTML = "";
+    const categories = CATEGORY_ORDER.filter((cat) =>
+      weapons.some((w) => w.category === cat)
+    );
+    categories.forEach((cat) => {
+      const count = weapons.filter((w) => w.category === cat).length;
+      const btn = document.createElement("button");
+      btn.className = "chip";
+      btn.type = "button";
+      const label = document.createElement("span");
+      label.textContent = CATEGORY_LABELS[cat] || cat;
+      const num = document.createElement("small");
+      num.textContent = String(count);
+      btn.append(label, num);
+      btn.classList.toggle("is-active", state.categories.includes(cat));
+      btn.addEventListener("click", () => {
+        toggleInArray(state.categories, cat);
+        save();
+        renderChips();
+        renderCounts();
+      });
+      el.catChips.appendChild(btn);
+    });
+  }
+
+  function toggleInArray(arr, value) {
+    const i = arr.indexOf(value);
+    if (i === -1) arr.push(value);
+    else arr.splice(i, 1);
+  }
+
+  /* ---------- история ---------- */
+
+  function renderHistory() {
+    el.historyList.innerHTML = "";
+    if (!state.history.length) {
+      const li = document.createElement("li");
+      li.className = "history__empty";
+      li.textContent = "Пока пусто — крути!";
+      el.historyList.appendChild(li);
+      return;
+    }
+
+    state.history.forEach((entry) => {
+      const agent = agents.find((a) => a.id === entry.agent) || null;
+      const weapon = weapons.find((w) => w.id === entry.weapon) || null;
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.className = "hist";
+      btn.type = "button";
+      btn.title = [agent && agent.name, weapon && (WEAPON_RU[weapon.name] || weapon.name)]
+        .filter(Boolean)
+        .join(" · ");
+
+      if (agent) {
+        const img = document.createElement("img");
+        img.src = agent.icon;
+        img.alt = agent.name;
+        btn.appendChild(img);
+      }
+      if (weapon) {
+        const img = document.createElement("img");
+        img.className = "hist__weapon";
+        img.src = weapon.icon;
+        img.alt = weapon.name;
+        btn.appendChild(img);
+      }
+
+      btn.addEventListener("click", () => {
+        if (agent && state.mode !== "weapon") {
+          applyAgent(agent);
+          flashCard(el.agentCard);
+        }
+        if (weapon && state.mode !== "agent") {
+          renderWeapon(weapon);
+          flashCard(el.weaponCard);
+        }
+      });
+
+      li.appendChild(btn);
+      el.historyList.appendChild(li);
+    });
+  }
+
+  function flashCard(card) {
+    if (!card) return;
+    card.classList.remove("is-landed");
+    void card.offsetWidth;
+    card.classList.add("is-landed");
+    setTimeout(() => card.classList.remove("is-landed"), 500);
+  }
+
+  /* ---------- билд на раунд ---------- */
+
+  function renderBuildAgent() {
+    const agent = agents.find((a) => a.id === state.currentAgent) || null;
+    el.buildAgent.innerHTML = "";
+
+    if (!agent) {
+      const empty = document.createElement("span");
+      empty.className = "build-agent__empty";
+      empty.textContent = "Агент не выбран";
+      el.buildAgent.appendChild(empty);
+      el.abilityGrid.innerHTML = "";
+      el.buildNote.textContent =
+        "Выбери агента и прокрути, какими способностями играть этот раунд.";
+      el.buildSpin.disabled = true;
+      return;
+    }
+
+    const icon = document.createElement("img");
+    icon.className = "build-agent__icon";
+    icon.src = agent.icon;
+    icon.alt = "";
+    const text = document.createElement("div");
+    text.className = "build-agent__text";
+    const name = document.createElement("strong");
+    name.textContent = agent.name;
+    const role = document.createElement("span");
+    role.textContent = agent.role ? agent.role.name : "Агент";
+    text.append(name, role);
+    el.buildAgent.append(icon, text);
+
+    const picks =
+      state.build && state.build.agentId === agent.id && Array.isArray(state.build.picks)
+        ? state.build.picks
+        : null;
+
+    renderAbilities(agent, picks);
+    el.buildSpin.disabled = building;
+
+    if (picks) updateBuildNote(agent, picks);
+    else {
+      el.buildNote.textContent = `Способностей у агента: ${roundAbilities(agent).length}. Прокрути билд на этот раунд.`;
+    }
+  }
+
+  function renderAbilities(agent, picks) {
+    el.abilityGrid.innerHTML = "";
+    roundAbilities(agent).forEach((ability) => {
+      const card = document.createElement("article");
+      card.className = "ability";
+      card.dataset.slot = ability.slot;
+
+      if (picks) {
+        card.classList.add(picks.includes(ability.slot) ? "is-picked" : "is-skipped");
+      }
+
+      const key = document.createElement("span");
+      key.className = "ability__key";
+      key.textContent = SLOT_KEY[ability.slot] || "?";
+
+      const img = document.createElement("img");
+      img.className = "ability__icon";
+      img.src = ability.icon;
+      img.alt = ability.name;
+
+      const body = document.createElement("div");
+      const name = document.createElement("h3");
+      name.className = "ability__name";
+      name.textContent = ability.name;
+      const desc = document.createElement("p");
+      desc.className = "ability__desc";
+      desc.textContent = ability.desc;
+      const status = document.createElement("span");
+      status.className = "ability__state";
+      body.append(name, desc, status);
+
+      card.append(key, img, body);
+      el.abilityGrid.appendChild(card);
+    });
+  }
+
+  function updateBuildNote(agent, picks) {
+    const list = roundAbilities(agent);
+    const names = list.filter((a) => picks.includes(a.slot)).map((a) => a.name);
+    const strong = document.createElement("strong");
+    strong.textContent = `${picks.length} из ${list.length}`;
+    el.buildNote.textContent = "";
+    el.buildNote.append("Билд на раунд: ", strong, ` — ${names.join(", ")}`);
+  }
+
+  function flashBuild() {
+    el.abilityGrid.querySelectorAll(".is-picked").forEach((card) => {
+      card.classList.remove("is-fresh");
+      void card.offsetWidth;
+      card.classList.add("is-fresh");
+      setTimeout(() => card.classList.remove("is-fresh"), 500);
+    });
+  }
+
+  async function spinBuild() {
+    if (building) return;
+    const agent = agents.find((a) => a.id === state.currentAgent) || null;
+    if (!agent) return;
+
+    const list = roundAbilities(agent);
+    if (!list.length) return;
+
+    const slots = list.map((a) => a.slot);
+    const pickCount = randInt(1, Math.max(1, slots.length - 1));
+    const finalPicks = shuffle(slots).slice(0, pickCount);
+
+    const subset = () => shuffle(slots).slice(0, randInt(1, Math.max(1, slots.length - 1)));
+
+    building = true;
+    el.buildSpin.disabled = true;
+    haptic("impact", "medium");
+
+    const started = performance.now();
+    const duration = 950;
+
+    function step() {
+      const progress = Math.min(1, (performance.now() - started) / duration);
+      renderAbilities(agent, subset());
+
+      if (progress < 1) {
+        setTimeout(step, 45 + 280 * Math.pow(progress, 3));
+        return;
+      }
+
+      setTimeout(() => {
+        renderAbilities(agent, finalPicks);
+        state.build = { agentId: agent.id, picks: finalPicks };
+        save();
+        building = false;
+        el.buildSpin.disabled = false;
+        updateBuildNote(agent, finalPicks);
+        flashBuild();
+        haptic("notify", "success");
+      }, 110);
+    }
+
+    step();
+  }
+
+  /* ---------- прокрут ---------- */
+
+  function roll(card, pool, render, finalItem, duration) {
+    return new Promise((resolve) => {
+      const started = performance.now();
+      card.classList.add("is-rolling");
+
+      function step() {
+        const progress = Math.min(1, (performance.now() - started) / duration);
+        render(randomOf(pool));
+
+        if (progress < 1) {
+          const delay = 40 + 340 * Math.pow(progress, 3);
+          setTimeout(step, delay);
+          return;
+        }
+
+        setTimeout(() => {
+          render(finalItem);
+          card.classList.remove("is-rolling");
+          flashCard(card);
+          resolve();
+        }, 110);
+      }
+
+      step();
+    });
+  }
+
+  async function spin() {
+    if (spinning) return;
+
+    const pa = poolAgents();
+    const pw = poolWeapons();
+    const wantAgent = state.mode !== "weapon";
+    const wantWeapon = state.mode !== "agent";
+
+    if ((wantAgent && !pa.length) || (wantWeapon && !pw.length)) return;
+
+    spinning = true;
+    el.spin.disabled = true;
+    haptic("impact", "medium");
+
+    const finalAgent = wantAgent ? randomOf(pa) : null;
+    const finalWeapon = wantWeapon ? randomOf(pw) : null;
+
+    const tasks = [];
+    if (finalAgent) tasks.push(roll(el.agentCard, pa, renderAgent, finalAgent, 1150));
+    if (finalWeapon) tasks.push(roll(el.weaponCard, pw, renderWeapon, finalWeapon, 1350));
+    await Promise.all(tasks);
+
+    spinning = false;
+    el.spin.disabled = false;
+    renderCounts();
+
+    if (finalAgent) applyAgent(finalAgent);
+
+    state.history.unshift({
+      agent: finalAgent ? finalAgent.id : null,
+      weapon: finalWeapon ? finalWeapon.id : null,
+      t: Date.now(),
+    });
+    state.history = state.history.slice(0, HISTORY_LIMIT);
+    save();
+    renderHistory();
+    haptic("notify", "success");
+  }
+
+  /* ---------- выбор агентов ---------- */
+
+  function setDisabled(id, disabled) {
+    const i = state.disabledAgents.indexOf(id);
+    if (disabled && i === -1) state.disabledAgents.push(id);
+    if (!disabled && i !== -1) state.disabledAgents.splice(i, 1);
+  }
+
+  function pickElement(agent, tagName) {
+    const cell = document.createElement(tagName);
+    cell.className = "pick";
+
+    const img = document.createElement("img");
+    img.src = agent.icon;
+    img.alt = "";
+
+    const name = document.createElement("span");
+    name.className = "pick__name";
+    name.textContent = agent.name;
+
+    const role = document.createElement("span");
+    role.className = "pick__role";
+    role.textContent = agent.role ? agent.role.name : "";
+
+    cell.append(img, name, role);
+    return cell;
+  }
+
+  function renderPicker() {
+    el.agentPicker.innerHTML = "";
+
+    agents.forEach((agent) => {
+      if (pickerMode === "pool") {
+        // Пул прокрута: вся карточка — чекбокс, клик по агенту включает/выключает.
+        const off = state.disabledAgents.includes(agent.id);
+        const cell = pickElement(agent, "label");
+        cell.classList.toggle("is-off", off);
+        cell.title = "Включить или выключить в случайном прокруте";
+
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.className = "pick__input";
+        input.checked = !off;
+        input.setAttribute("aria-label", `${agent.name}: участвует в прокруте`);
+
+        const box = document.createElement("span");
+        box.className = "pick__check";
+
+        cell.prepend(input, box);
+        input.addEventListener("change", () => {
+          setDisabled(agent.id, !input.checked);
+          cell.classList.toggle("is-off", !input.checked);
+          save();
+          renderCounts();
+        });
+
+        el.agentPicker.appendChild(cell);
+        return;
+      }
+
+      // Выбор агента для билда: клик сразу выбирает агента.
+      const cell = pickElement(agent, "button");
+      cell.type = "button";
+      cell.classList.toggle("is-current", agent.id === state.currentAgent);
+      cell.addEventListener("click", () => {
+        haptic("selection");
+        applyAgent(agent);
+        closePicker();
+      });
+      el.agentPicker.appendChild(cell);
+    });
+  }
+
+  function openPicker(mode) {
+    pickerMode = mode === "select" ? "select" : "pool";
+    const isPool = pickerMode === "pool";
+
+    el.modalTitle.textContent = isPool ? "Пул агентов" : "Выбор агента";
+    el.modalDesc.textContent = isPool
+      ? "Нажми на агента, чтобы включить или выключить его в случайном прокруте."
+      : "Нажми на агента, чтобы выбрать его и прокрутить билд.";
+    el.modalBulk.hidden = !isPool;
+
+    renderPicker();
+    el.modal.hidden = false;
+    document.body.classList.add("no-scroll");
+    syncTelegramBack();
+    const close = el.modal.querySelector(".modal__close");
+    if (close) close.focus();
+  }
+
+  function closePicker() {
+    if (el.modal.hidden) return;
+    el.modal.hidden = true;
+    document.body.classList.remove("no-scroll");
+    syncTelegramBack();
+  }
+
+  /* ---------- вкладки ---------- */
+
+  function setTab(tab) {
+    state.tab = tab === "build" ? "build" : "roll";
+    save();
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.tab === state.tab);
+    });
+    el.rollView.hidden = state.tab !== "roll";
+    el.buildView.hidden = state.tab !== "build";
+
+    if (state.tab === "build") {
+      if (!state.currentAgent) {
+        const pool = poolAgents();
+        if (pool.length) applyAgent(randomOf(pool));
+      }
+      renderBuildAgent();
+    }
+
+    syncTelegramBack();
+  }
+
+  /* ---------- обработчики ---------- */
+
+  function bind() {
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("selection");
+        setTab(btn.dataset.tab);
+      });
+    });
+
+    document.querySelectorAll(".mode").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("selection");
+        state.mode = btn.dataset.mode;
+        save();
+        renderMode();
+        renderCounts();
+      });
+    });
+
+    el.spin.addEventListener("click", spin);
+    el.buildSpin.addEventListener("click", spinBuild);
+
+    el.pickAgentBtn.addEventListener("click", () => openPicker("pool"));
+    el.poolEditBtn.addEventListener("click", () => openPicker("pool"));
+    el.pickBuildAgentBtn.addEventListener("click", () => openPicker("select"));
+
+    el.modal.querySelectorAll("[data-close]").forEach((node) => {
+      node.addEventListener("click", closePicker);
+    });
+
+    el.agentsAll.addEventListener("click", () => {
+      state.disabledAgents = [];
+      save();
+      renderPicker();
+      renderCounts();
+    });
+
+    el.agentsNone.addEventListener("click", () => {
+      state.disabledAgents = agents.map((a) => a.id);
+      save();
+      renderPicker();
+      renderCounts();
+    });
+
+    document.querySelectorAll("[data-reset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.reset === "roles") state.roles = [];
+        else state.categories = [];
+        save();
+        renderChips();
+        renderCounts();
+      });
+    });
+
+    el.clearBtn.addEventListener("click", () => {
+      state.history = [];
+      save();
+      renderHistory();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !el.modal.hidden) {
+        closePicker();
+        return;
+      }
+      if (el.modal.hidden === false) return;
+      if (e.code !== "Space") return;
+
+      const tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (tag === "button" && e.target !== el.spin && e.target !== el.buildSpin) {
+        // пробел на сфокусированной кнопке пусть работает как обычный клик
+        return;
+      }
+
+      e.preventDefault();
+      if (state.tab === "build") spinBuild();
+      else spin();
+    });
+  }
+
+  function preload() {
+    const sources = [
+      ...agents.map((a) => a.icon),
+      ...weapons.map((w) => w.icon),
+      ...roles.map((r) => r.icon),
+      ...agents.flatMap((a) => (a.abilities || []).map((ab) => ab.icon)),
+    ].filter(Boolean);
+
+    const unique = Array.from(new Set(sources));
+    if (!unique.length) return Promise.resolve();
+
+    let done = 0;
+    const loading = unique.map(
+      (src) =>
+        new Promise((resolve) => {
+          const img = new Image();
+          const tick = () => {
+            done += 1;
+            setBootProgress(0.08 + 0.84 * (done / unique.length));
+            resolve();
+          };
+          img.onload = tick;
+          img.onerror = tick;
+          img.src = src;
+        })
+    );
+
+    return Promise.race([Promise.all(loading), delay(9000)]);
+  }
+
+  /* ---------- старт ---------- */
+
+  load();
+  renderMode();
+  renderChips();
+  renderCounts();
+  renderHistory();
+  resetCards();
+  renderBuildAgent();
+  setTab(state.tab);
+  bind();
+  initTelegram();
+
+  document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  requestAnimationFrame(renderBoot);
+  setBootProgress(0.08);
+
+  preload().then(() => {
+    setBootProgress(1);
+    boot.ready = true;
+  });
+})();

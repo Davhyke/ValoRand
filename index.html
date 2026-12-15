@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b141c" />
+    <meta name="color-scheme" content="dark" />
+    <title>ValoRand — рандомайзер агентов, оружия и билдов</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="styles.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230f1923'/%3E%3Cpath d='M8 6h16l-2 6h-8l-2 4h8l-2 10H6l2-6h8l2-4H8z' fill='%23ff4655'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div class="brand">
+          <h1 class="logo">VALO<span>RAND</span></h1>
+          <p class="tagline">Рандомайзер агентов, оружия и билдов</p>
+        </div>
+        <nav class="tabs" role="tablist" aria-label="Разделы">
+          <button class="tab is-active" data-tab="roll" role="tab" type="button">
+            Прокрут
+          </button>
+          <button class="tab" data-tab="build" role="tab" type="button">
+            Билд на раунд
+          </button>
+        </nav>
+      </header>
+
+      <!-- ============ ПРОКРУТ ============ -->
+      <section class="view" id="rollView" data-view="roll">
+        <section class="board" id="board" data-mode="both">
+          <article class="card card--agent" id="agentCard">
+            <div class="card__head">
+              <span class="card__tag">Агент</span>
+              <span class="card__count" id="agentCount"></span>
+            </div>
+            <div class="card__body">
+              <span class="card__placeholder" id="agentPlaceholder">?</span>
+              <img class="card__img" id="agentImg" alt="" hidden />
+            </div>
+            <div class="card__foot">
+              <img class="card__role" id="agentRoleIcon" alt="" hidden />
+              <div class="card__text">
+                <h2 class="card__name" id="agentName">—</h2>
+                <p class="card__sub" id="agentSub">Нажми «Крутить»</p>
+              </div>
+              <button class="card__pick" id="pickAgentBtn" type="button" title="Выбрать агента">
+                Выбрать
+              </button>
+            </div>
+          </article>
+
+          <article class="card card--weapon" id="weaponCard">
+            <div class="card__head">
+              <span class="card__tag">Оружие</span>
+              <span class="card__count" id="weaponCount"></span>
+            </div>
+            <div class="card__body">
+              <span class="card__placeholder" id="weaponPlaceholder">?</span>
+              <img class="card__img card__img--weapon" id="weaponImg" alt="" hidden />
+            </div>
+            <div class="card__foot">
+              <div class="card__text">
+                <h2 class="card__name" id="weaponName">—</h2>
+                <p class="card__sub" id="weaponSub">Нажми «Крутить»</p>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <section class="actions">
+          <div class="modes" role="group" aria-label="Режим">
+            <button class="mode is-active" data-mode="both" type="button">Агент + оружие</button>
+            <button class="mode" data-mode="agent" type="button">Только агент</button>
+            <button class="mode" data-mode="weapon" type="button">Только оружие</button>
+          </div>
+          <button class="spin" id="spinBtn" type="button">Крутить <kbd>Space</kbd></button>
+        </section>
+
+        <section class="filters">
+          <div class="filter">
+            <h3>Роли <button class="link" data-reset="roles" type="button">сбросить</button></h3>
+            <div class="chips" id="roleChips"></div>
+          </div>
+          <div class="filter">
+            <h3>
+              Оружие <button class="link" data-reset="categories" type="button">сбросить</button>
+            </h3>
+            <div class="chips" id="catChips"></div>
+          </div>
+          <p class="filters__hint">
+            Пул агентов: <span id="poolInfo"></span>
+            <button class="link" id="poolEditBtn" type="button">изменить</button>
+          </p>
+        </section>
+
+        <section class="history">
+          <div class="history__head">
+            <h3>История</h3>
+            <div class="history__actions">
+              <button class="link" id="clearBtn" type="button">Очистить</button>
+            </div>
+          </div>
+          <ol class="history__list" id="historyList"></ol>
+        </section>
+      </section>
+
+      <!-- ============ БИЛД НА РАУНД ============ -->
+      <section class="view" id="buildView" data-view="build" hidden>
+        <div class="build-top">
+          <div class="build-agent" id="buildAgent"></div>
+          <div class="build-controls">
+            <button class="ghost" id="pickBuildAgentBtn" type="button">Выбрать агента</button>
+            <button class="spin" id="buildSpinBtn" type="button">
+              Крутить билд <kbd>Space</kbd>
+            </button>
+          </div>
+        </div>
+
+        <p class="build-note" id="buildNote">
+          Выбери агента и прокрути, какими способностями играть этот раунд.
+        </p>
+
+        <div class="ability-grid" id="abilityGrid"></div>
+      </section>
+
+      <footer class="foot">
+        Изображения и данные © Riot Games · источник: valorant-api.com
+      </footer>
+    </main>
+
+    <!-- ============ ВЫБОР АГЕНТОВ ============ -->
+    <div class="modal" id="agentModal" hidden>
+      <div class="modal__backdrop" data-close="1"></div>
+      <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="agentModalTitle">
+        <header class="modal__head">
+          <div>
+            <h2 id="agentModalTitle">Пул агентов</h2>
+            <p id="agentModalDesc">
+              Нажми на агента, чтобы включить или выключить его в случайном прокруте.
+            </p>
+          </div>
+          <button class="modal__close" data-close="1" type="button" aria-label="Закрыть">
+            ×
+          </button>
+        </header>
+        <div class="agent-picker" id="agentPicker"></div>
+        <footer class="modal__foot">
+          <div class="modal__bulk" id="modalBulk">
+            <button class="link" id="agentsAll" type="button">Выбрать всех</button>
+            <button class="link" id="agentsNone" type="button">Снять всех</button>
+          </div>
+          <button class="spin spin--sm" data-close="1" type="button">Готово</button>
+        </footer>
+      </div>
+    </div>
+
+    <div class="boot" id="boot" role="status" aria-live="polite">
+      <div class="boot__inner">
+        <div class="boot__logo">VALO<span>RAND</span></div>
+        <p class="boot__tagline">Рандомайзер агентов, оружия и билдов</p>
+        <div
+          class="boot__bar"
+          id="bootBar"
+          role="progressbar"
+          aria-label="Загрузка"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <span class="boot__fill" id="bootFill"></span>
+        </div>
+        <div class="boot__meta" aria-hidden="true">
+          <span>Загрузка</span>
+          <span id="bootPercent">0%</span>
+        </div>
+      </div>
+    </div>
+
+    <script src="data/data.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -5,7 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b141c" />
     <meta name="color-scheme" content="dark" />
-    <title>ValoRand — рандомайзер агентов, оружия и билдов</title>
+    <title>ValoRand — рандомайзер агентов, оружия, билдов и испытаний</title>
+    <meta
+      name="description"
+      content="ValoRand — рандомайзер Valorant: случайный агент, оружие, билд способностей и испытание на раунд."
+    />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="styles.css" />
     <link
@@ -18,7 +22,7 @@
       <header class="topbar">
         <div class="brand">
           <h1 class="logo">VALO<span>RAND</span></h1>
-          <p class="tagline">Рандомайзер агентов, оружия и билдов</p>
+          <p class="tagline">Рандомайзер агентов, оружия, билдов и испытаний</p>
         </div>
         <nav class="tabs" role="tablist" aria-label="Разделы">
           <button class="tab is-active" data-tab="roll" role="tab" type="button">
@@ -35,7 +39,7 @@
 
       <!-- ============ ПРОКРУТ ============ -->
       <section class="view" id="rollView" data-view="roll">
-        <section class="board" id="board" data-mode="both">
+        <section class="board" id="board" data-mode="agent">
           <article class="card card--agent" id="agentCard">
             <div class="card__head">
               <span class="card__tag">Агент</span>
@@ -77,8 +81,7 @@
 
         <section class="actions">
           <div class="modes" role="group" aria-label="Режим">
-            <button class="mode is-active" data-mode="both" type="button">Агент + оружие</button>
-            <button class="mode" data-mode="agent" type="button">Только агент</button>
+            <button class="mode is-active" data-mode="agent" type="button">Только агент</button>
             <button class="mode" data-mode="weapon" type="button">Только оружие</button>
           </div>
           <button class="spin" id="spinBtn" type="button">Крутить <kbd>Space</kbd></button>
@@ -199,7 +202,7 @@
     <div class="boot" id="boot" role="status" aria-live="polite">
       <div class="boot__inner">
         <div class="boot__logo">VALO<span>RAND</span></div>
-        <p class="boot__tagline">Рандомайзер агентов, оружия и билдов</p>
+        <p class="boot__tagline">Рандомайзер агентов, оружия, билдов и испытаний</p>
         <div
           class="boot__bar"
           id="bootBar"

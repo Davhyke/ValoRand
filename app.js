@@ -175,7 +175,7 @@
 
   const state = {
     tab: "roll",
-    mode: "both",
+    mode: "agent",
     roles: [],
     categories: [],
     disabledAgents: [],
@@ -260,7 +260,7 @@
     if (!saved || typeof saved !== "object") return;
 
     if (["build", "challenges", "roll"].includes(saved.tab)) state.tab = saved.tab;
-    if (["both", "agent", "weapon"].includes(saved.mode)) state.mode = saved.mode;
+    if (saved.mode === "agent" || saved.mode === "weapon") state.mode = saved.mode;
     if (Array.isArray(saved.roles)) {
       state.roles = saved.roles.filter((id) => roles.some((r) => r.id === id));
     }

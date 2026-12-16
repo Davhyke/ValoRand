@@ -1382,62 +1382,6 @@ button {
   color: var(--text);
 }
 
-.map-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 4px;
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.map-toggle input {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-}
-
-.map-toggle__box {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid rgba(236, 232, 225, 0.3);
-  background: rgba(0, 0, 0, 0.25);
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.map-toggle__box::after {
-  content: "";
-  width: 9px;
-  height: 5px;
-  border-left: 2px solid #fff;
-  border-bottom: 2px solid #fff;
-  transform: rotate(-45deg) translate(0.5px, -1px) scale(0);
-  transition: transform 0.15s;
-}
-
-.map-toggle input:checked + .map-toggle__box {
-  background: var(--red);
-  border-color: var(--red);
-}
-
-.map-toggle input:checked + .map-toggle__box::after {
-  transform: rotate(-45deg) translate(0.5px, -1px) scale(1);
-}
-
-.map-toggle input:focus-visible + .map-toggle__box {
-  box-shadow: 0 0 0 2px rgba(255, 70, 85, 0.5);
-}
-
-.map-toggle input:checked ~ .map-toggle__text {
-  color: var(--text);
-}
-
 .map-stage {
   position: relative;
   width: 100%;
@@ -1491,21 +1435,6 @@ button {
   height: 100%;
   overflow: visible;
   pointer-events: none;
-}
-
-.map-path {
-  fill: none;
-  stroke: var(--red);
-  stroke-width: 7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0;
-  filter: drop-shadow(0 0 5px rgba(255, 70, 85, 0.75));
-  transition: opacity 0.15s;
-}
-
-.map-path.is-visible {
-  opacity: 0.95;
 }
 
 .map-dot {
@@ -1827,9 +1756,5 @@ button {
   .map-dot.is-landed .map-dot__halo,
   .map-dot.is-landed .map-dot__ring {
     animation: none;
-  }
-
-  .map-path {
-    transition: none;
   }
 }

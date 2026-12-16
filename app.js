@@ -966,8 +966,6 @@
     challengeHistory: [],
     map: null,
     mapTarget: null,
-    mapPath: null,
-    mapShowPath: false,
   };
 
   let spinning = false;
@@ -1033,10 +1031,8 @@
     challengeHistoryList: $("#challengeHistoryList"),
     mapView: $("#mapView"),
     mapSelect: $("#mapSelect"),
-    mapPathToggle: $("#mapPathToggle"),
     mapStage: $("#mapStage"),
     mapImage: $("#mapImage"),
-    mapPath: $("#mapPath"),
     mapDot: $("#mapDot"),
     mapEmpty: $("#mapEmpty"),
     mapTargetName: $("#mapTargetName"),
@@ -1092,9 +1088,6 @@
     if (typeof saved.map === "string" && maps.some((m) => m.id === saved.map)) {
       state.map = saved.map;
     }
-    if (typeof saved.mapShowPath === "boolean") {
-      state.mapShowPath = saved.mapShowPath;
-    }
     const activeMapId = state.map || (maps[0] && maps[0].id) || null;
     if (
       saved.mapTarget &&
@@ -1109,16 +1102,6 @@
         site: !!saved.mapTarget.site,
         map: activeMapId,
       };
-    }
-    if (
-      state.mapTarget &&
-      Array.isArray(saved.mapPath) &&
-      saved.mapPath.length >= 2 &&
-      saved.mapPath.every(
-        (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])
-      )
-    ) {
-      state.mapPath = saved.mapPath;
     }
   }
 
@@ -1836,17 +1819,6 @@
     [0, 1],
     [0, -1],
   ];
-  const MAP_DIRS8 = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, 1.4142],
-    [1, -1, 1.4142],
-    [-1, 1, 1.4142],
-    [-1, -1, 1.4142],
-  ];
-
   const mapGridCache = new Map();
   const mapInfoCache = new Map();
 
@@ -1966,221 +1938,12 @@
     return { cell, site: useSite };
   }
 
-  function mapHeuristic(x1, y1, x2, y2) {
-    const dx = Math.abs(x1 - x2);
-    const dy = Math.abs(y1 - y2);
-    return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy);
-  }
-
-  function mapHeapPush(heap, item) {
-    heap.push(item);
-    let i = heap.length - 1;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (heap[p].f <= heap[i].f) break;
-      const tmp = heap[p];
-      heap[p] = heap[i];
-      heap[i] = tmp;
-      i = p;
-    }
-  }
-
-  function mapHeapPop(heap) {
-    const top = heap[0];
-    const last = heap.pop();
-    if (heap.length) {
-      heap[0] = last;
-      let i = 0;
-      for (;;) {
-        const l = i * 2 + 1;
-        const r = l + 1;
-        let m = i;
-        if (l < heap.length && heap[l].f < heap[m].f) m = l;
-        if (r < heap.length && heap[r].f < heap[m].f) m = r;
-        if (m === i) break;
-        const tmp = heap[m];
-        heap[m] = heap[i];
-        heap[i] = tmp;
-        i = m;
-      }
-    }
-    return top;
-  }
-
-  function findMapPathCells(map, targetCell) {
-    const info = mapInfo(map);
-    const { grid, gw, gh } = info;
-    const cell = map.cell;
-
-    const sx = Math.max(0, Math.min(gw - 1, Math.floor(map.start[0] / cell)));
-    const sy = Math.max(0, Math.min(gh - 1, Math.floor(map.start[1] / cell)));
-    const tx = targetCell[0];
-    const ty = targetCell[1];
-
-    if (!grid[sy] || !grid[sy][sx] || !grid[ty] || !grid[ty][tx]) return null;
-
-    const total = gw * gh;
-    const g = new Float32Array(total).fill(Infinity);
-    const came = new Int32Array(total).fill(-1);
-    const closed = new Uint8Array(total);
-    const startIdx = sy * gw + sx;
-    const goalIdx = ty * gw + tx;
-    const heap = [];
-
-    g[startIdx] = 0;
-    mapHeapPush(heap, { f: mapHeuristic(sx, sy, tx, ty), idx: startIdx });
-
-    while (heap.length) {
-      const { idx } = mapHeapPop(heap);
-      if (closed[idx]) continue;
-      closed[idx] = 1;
-      if (idx === goalIdx) break;
-
-      const x = idx % gw;
-      const y = (idx - x) / gw;
-
-      for (const [dx, dy, base] of MAP_DIRS8) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
-        if (!grid[ny][nx]) continue;
-        if (dx && dy && (!grid[y][nx] || !grid[ny][x])) continue;
-
-        const nIdx = ny * gw + nx;
-        if (closed[nIdx]) continue;
-
-        // Небольшой случайный разброс стоимости: маршрут каждый раз новый.
-        const step = base * (1 + Math.random() * 0.55);
-        const tentative = g[idx] + step;
-        if (tentative < g[nIdx]) {
-          g[nIdx] = tentative;
-          came[nIdx] = idx;
-          mapHeapPush(heap, {
-            f: tentative + mapHeuristic(nx, ny, tx, ty),
-            idx: nIdx,
-          });
-        }
-      }
-    }
-
-    if (startIdx !== goalIdx && came[goalIdx] === -1) return null;
-
-    const cells = [];
-    let cur = goalIdx;
-    for (;;) {
-      const x = cur % gw;
-      cells.push([x, (cur - x) / gw]);
-      if (cur === startIdx) break;
-      cur = came[cur];
-      if (cur === -1) return null;
-    }
-    cells.reverse();
-    return cells;
-  }
-
-  function mapLineClear(grid, gw, gh, a, b) {
-    let x0 = a[0];
-    let y0 = a[1];
-    const x1 = b[0];
-    const y1 = b[1];
-    const dx = Math.abs(x1 - x0);
-    const dy = -Math.abs(y1 - y0);
-    const sx = x0 < x1 ? 1 : -1;
-    const sy = y0 < y1 ? 1 : -1;
-    let err = dx + dy;
-
-    for (;;) {
-      if (x0 < 0 || y0 < 0 || x0 >= gw || y0 >= gh || !grid[y0][x0]) return false;
-      if (x0 === x1 && y0 === y1) return true;
-      const e2 = 2 * err;
-      if (e2 >= dy) {
-        err += dy;
-        x0 += sx;
-      }
-      if (e2 <= dx) {
-        err += dx;
-        y0 += sy;
-      }
-    }
-  }
-
-  function buildMapPathPoints(map, cells) {
-    const info = mapInfo(map);
-    const { grid, gw, gh } = info;
-
-    const simplified = [cells[0]];
-    let i = 0;
-    while (i < cells.length - 1) {
-      let j = cells.length - 1;
-      while (j > i + 1 && !mapLineClear(grid, gw, gh, cells[i], cells[j])) j -= 1;
-      simplified.push(cells[j]);
-      i = j;
-    }
-
-    let points = simplified.map(([cx, cy]) => [
-      (cx + 0.5) * map.cell,
-      (cy + 0.5) * map.cell,
-    ]);
-
-    // Сглаживание углов (Chaikin), чтобы линия выглядела как маршрут, а не как сетка.
-    for (let k = 0; k < 2; k += 1) {
-      if (points.length < 3) break;
-      const next = [points[0]];
-      for (let m = 0; m < points.length - 1; m += 1) {
-        const [x1, y1] = points[m];
-        const [x2, y2] = points[m + 1];
-        next.push([x1 * 0.75 + x2 * 0.25, y1 * 0.75 + y2 * 0.25]);
-        next.push([x1 * 0.25 + x2 * 0.75, y1 * 0.25 + y2 * 0.75]);
-      }
-      next.push(points[points.length - 1]);
-      points = next;
-    }
-
-    return points.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
-  }
-
   function setMapDotPos(x, y) {
     el.mapDot.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
   }
 
   function hideMapDot() {
     el.mapDot.classList.remove("is-visible", "is-searching", "is-landed");
-  }
-
-  function resetMapPathStyles() {
-    el.mapPath.style.transition = "none";
-    el.mapPath.style.strokeDasharray = "none";
-    el.mapPath.style.strokeDashoffset = "0";
-  }
-
-  function hideMapPath() {
-    el.mapPath.classList.remove("is-visible");
-    resetMapPathStyles();
-    el.mapPath.setAttribute("d", "");
-  }
-
-  function showMapPath(points, animate) {
-    if (!points || points.length < 2) return;
-    const d = points
-      .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
-      .join(" ");
-    el.mapPath.setAttribute("d", d);
-    el.mapPath.classList.add("is-visible");
-
-    const reduce =
-      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!animate || reduce) {
-      resetMapPathStyles();
-      return;
-    }
-
-    const len = el.mapPath.getTotalLength();
-    el.mapPath.style.transition = "none";
-    el.mapPath.style.strokeDasharray = `${len}`;
-    el.mapPath.style.strokeDashoffset = `${len}`;
-    void el.mapPath.getBoundingClientRect();
-    el.mapPath.style.transition = "stroke-dashoffset 0.6s ease-out";
-    el.mapPath.style.strokeDashoffset = "0";
   }
 
   function mapTargetLabel(target) {
@@ -2197,7 +1960,6 @@
     }
 
     el.mapSelect.value = map.id;
-    el.mapPathToggle.checked = !!state.mapShowPath;
 
     if (el.mapImage.dataset.map !== map.id) {
       el.mapImage.dataset.map = map.id;
@@ -2214,17 +1976,9 @@
       el.mapEmpty.classList.add("is-hidden");
       el.mapStage.dataset.state = "landed";
       el.mapTargetName.textContent = mapTargetLabel(target);
-      if (state.mapShowPath && state.mapPath) {
-        showMapPath(state.mapPath, false);
-        el.mapInfoHint.textContent = "Путь до точки показан";
-      } else {
-        hideMapPath();
-        el.mapInfoHint.textContent =
-          "Включи «Показывать путь», чтобы увидеть маршрут";
-      }
+      el.mapInfoHint.textContent = "Точка выбрана на этот раунд";
     } else {
       hideMapDot();
-      hideMapPath();
       el.mapEmpty.classList.remove("is-hidden");
       el.mapStage.dataset.state = "idle";
       el.mapTargetName.textContent = "—";
@@ -2234,9 +1988,7 @@
 
   function resetMapTarget() {
     state.mapTarget = null;
-    state.mapPath = null;
     hideMapDot();
-    hideMapPath();
     el.mapEmpty.classList.remove("is-hidden");
     el.mapStage.dataset.state = "idle";
     el.mapTargetName.textContent = "—";
@@ -2252,10 +2004,6 @@
     const target = pickMapTarget(map);
     if (!target) return;
 
-    const cells = findMapPathCells(map, target.cell);
-    if (!cells) return;
-    const points = buildMapPathPoints(map, cells);
-
     const targetX = (target.cell[0] + 0.5) * map.cell;
     const targetY = (target.cell[1] + 0.5) * map.cell;
 
@@ -2266,7 +2014,6 @@
     el.mapEmpty.classList.add("is-hidden");
     el.mapTargetName.textContent = "Ищем точку…";
     el.mapInfoHint.textContent = "Красная точка выбирает место на карте";
-    hideMapPath();
     el.mapDot.classList.add("is-visible");
     el.mapDot.classList.remove("is-landed");
     el.mapDot.classList.add("is-searching");
@@ -2294,26 +2041,15 @@
       el.mapEmpty.classList.add("is-hidden");
 
       state.mapTarget = { x: targetX, y: targetY, site: target.site, map: map.id };
-      state.mapPath = points;
       save();
 
       el.mapTargetName.textContent = mapTargetLabel(state.mapTarget);
-      el.mapInfoHint.textContent = state.mapShowPath
-        ? "Путь до точки показан"
-        : "Включи «Показывать путь», чтобы увидеть маршрут";
+      el.mapInfoHint.textContent = "Точка выбрана на этот раунд";
 
       mapRolling = false;
       el.mapRollBtn.disabled = false;
       el.mapSelect.disabled = false;
       haptic("notify", "success");
-
-      if (state.mapShowPath) {
-        setTimeout(() => {
-          if (!mapRolling && state.mapShowPath && state.mapPath) {
-            showMapPath(state.mapPath, true);
-          }
-        }, 260);
-      }
     }
 
     step();
@@ -2489,20 +2225,6 @@
       resetMapTarget();
       save();
       renderMap();
-    });
-
-    el.mapPathToggle.addEventListener("change", () => {
-      state.mapShowPath = el.mapPathToggle.checked;
-      save();
-      if (mapRolling) return;
-      if (state.mapShowPath && state.mapTarget && state.mapPath) {
-        showMapPath(state.mapPath, true);
-        el.mapInfoHint.textContent = "Путь до точки показан";
-      } else if (state.mapTarget) {
-        hideMapPath();
-        el.mapInfoHint.textContent =
-          "Включи «Показывать путь», чтобы увидеть маршрут";
-      }
     });
 
     el.mapImage.addEventListener("load", () => {

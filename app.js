@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const { agents, weapons, roles } = window.VALO_DATA;
+  const { agents, weapons, roles, maps = [] } = window.VALO_DATA;
 
   const CATEGORY_LABELS = {
     Sidearm: "Пистолеты",
@@ -964,11 +964,16 @@
     history: [],
     challenge: null,
     challengeHistory: [],
+    map: null,
+    mapTarget: null,
+    mapPath: null,
+    mapShowPath: false,
   };
 
   let spinning = false;
   let building = false;
   let challengeRolling = false;
+  let mapRolling = false;
   let pickerMode = "pool";
 
   const $ = (sel) => document.querySelector(sel);
@@ -1026,6 +1031,17 @@
     challengeHint: $("#challengeHint"),
     challengeBtn: $("#challengeBtn"),
     challengeHistoryList: $("#challengeHistoryList"),
+    mapView: $("#mapView"),
+    mapSelect: $("#mapSelect"),
+    mapPathToggle: $("#mapPathToggle"),
+    mapStage: $("#mapStage"),
+    mapImage: $("#mapImage"),
+    mapPath: $("#mapPath"),
+    mapDot: $("#mapDot"),
+    mapEmpty: $("#mapEmpty"),
+    mapTargetName: $("#mapTargetName"),
+    mapInfoHint: $("#mapInfoHint"),
+    mapRollBtn: $("#mapRollBtn"),
   };
 
   /* ---------- состояние ---------- */
@@ -1039,7 +1055,7 @@
     }
     if (!saved || typeof saved !== "object") return;
 
-    if (["build", "challenges", "roll"].includes(saved.tab)) state.tab = saved.tab;
+    if (["build", "map", "challenges", "roll"].includes(saved.tab)) state.tab = saved.tab;
     if (saved.mode === "agent" || saved.mode === "weapon") state.mode = saved.mode;
     if (Array.isArray(saved.roles)) {
       state.roles = saved.roles.filter((id) => roles.some((r) => r.id === id));
@@ -1072,6 +1088,37 @@
       state.challengeHistory = saved.challengeHistory
         .filter((id) => CHALLENGES.some((c) => c.id === id))
         .slice(0, CHALLENGE_HISTORY_LIMIT);
+    }
+    if (typeof saved.map === "string" && maps.some((m) => m.id === saved.map)) {
+      state.map = saved.map;
+    }
+    if (typeof saved.mapShowPath === "boolean") {
+      state.mapShowPath = saved.mapShowPath;
+    }
+    const activeMapId = state.map || (maps[0] && maps[0].id) || null;
+    if (
+      saved.mapTarget &&
+      typeof saved.mapTarget === "object" &&
+      Number.isFinite(saved.mapTarget.x) &&
+      Number.isFinite(saved.mapTarget.y) &&
+      (!saved.mapTarget.map || saved.mapTarget.map === activeMapId)
+    ) {
+      state.mapTarget = {
+        x: saved.mapTarget.x,
+        y: saved.mapTarget.y,
+        site: !!saved.mapTarget.site,
+        map: activeMapId,
+      };
+    }
+    if (
+      state.mapTarget &&
+      Array.isArray(saved.mapPath) &&
+      saved.mapPath.length >= 2 &&
+      saved.mapPath.every(
+        (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])
+      )
+    ) {
+      state.mapPath = saved.mapPath;
     }
   }
 
@@ -1781,6 +1828,509 @@
     step();
   }
 
+  /* ---------- карта и точка на раунд ---------- */
+
+  const MAP_DIRS4 = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  const MAP_DIRS8 = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, 1.4142],
+    [1, -1, 1.4142],
+    [-1, 1, 1.4142],
+    [-1, -1, 1.4142],
+  ];
+
+  const mapGridCache = new Map();
+  const mapInfoCache = new Map();
+
+  function currentMap() {
+    return maps.find((m) => m.id === state.map) || maps[0] || null;
+  }
+
+  function mapGrid(map) {
+    if (!mapGridCache.has(map.id)) {
+      mapGridCache.set(
+        map.id,
+        map.grid.map((row) => Uint8Array.from(row, (ch) => (ch === "1" ? 1 : 0)))
+      );
+    }
+    return mapGridCache.get(map.id);
+  }
+
+  function mapInfo(map) {
+    if (mapInfoCache.has(map.id)) return mapInfoCache.get(map.id);
+
+    const grid = mapGrid(map);
+    const gh = grid.length;
+    const gw = grid[0].length;
+    const cell = map.cell;
+
+    const startCx = Math.max(0, Math.min(gw - 1, Math.floor(map.start[0] / cell)));
+    const startCy = Math.max(0, Math.min(gh - 1, Math.floor(map.start[1] / cell)));
+
+    const reach = Array.from({ length: gh }, () => new Uint8Array(gw));
+    if (grid[startCy][startCx]) {
+      const queue = [[startCx, startCy]];
+      reach[startCy][startCx] = 1;
+      for (let qi = 0; qi < queue.length; qi += 1) {
+        const [x, y] = queue[qi];
+        for (const [dx, dy] of MAP_DIRS4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+          if (!grid[ny][nx] || reach[ny][nx]) continue;
+          reach[ny][nx] = 1;
+          queue.push([nx, ny]);
+        }
+      }
+    }
+
+    const isClear = (x, y) => {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (!dx && !dy) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) return false;
+          if (!reach[ny][nx]) return false;
+        }
+      }
+      return true;
+    };
+
+    const candidates = [];
+    for (let y = 1; y < gh - 1; y += 1) {
+      for (let x = 1; x < gw - 1; x += 1) {
+        if (!reach[y][x] || !isClear(x, y)) continue;
+        if (Math.hypot(x - startCx, y - startCy) < 9) continue;
+        candidates.push([x, y]);
+      }
+    }
+
+    const siteCells = [];
+    (map.sites || []).forEach(([sx, sy]) => {
+      const cx = Math.floor(sx / cell);
+      const cy = Math.floor(sy / cell);
+      let added = 0;
+      for (let dy = -5; dy <= 5; dy += 1) {
+        for (let dx = -5; dx <= 5; dx += 1) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
+          if (!reach[y][x] || !isClear(x, y)) continue;
+          siteCells.push([x, y]);
+          added += 1;
+        }
+      }
+      if (!added) {
+        let best = null;
+        let bestDist = Infinity;
+        for (const c of candidates) {
+          const d = Math.hypot(c[0] - cx, c[1] - cy);
+          if (d < bestDist) {
+            bestDist = d;
+            best = c;
+          }
+        }
+        if (best) siteCells.push(best);
+      }
+    });
+
+    const info = { grid, gh, gw, reach, candidates, siteCells };
+    mapInfoCache.set(map.id, info);
+    return info;
+  }
+
+  function pickMapTarget(map) {
+    const info = mapInfo(map);
+    const useSite = info.siteCells.length > 0 && Math.random() < 0.62;
+    const pool = useSite ? info.siteCells : info.candidates;
+    if (!pool.length) return null;
+
+    const prev = state.mapTarget;
+    const prevX = prev ? Math.floor(prev.x / map.cell) : null;
+    const prevY = prev ? Math.floor(prev.y / map.cell) : null;
+
+    let cell = randomOf(pool);
+    for (let i = 0; i < 10 && prev; i += 1) {
+      if (Math.hypot(cell[0] - prevX, cell[1] - prevY) >= 4) break;
+      cell = randomOf(pool);
+    }
+    return { cell, site: useSite };
+  }
+
+  function mapHeuristic(x1, y1, x2, y2) {
+    const dx = Math.abs(x1 - x2);
+    const dy = Math.abs(y1 - y2);
+    return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy);
+  }
+
+  function mapHeapPush(heap, item) {
+    heap.push(item);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p].f <= heap[i].f) break;
+      const tmp = heap[p];
+      heap[p] = heap[i];
+      heap[i] = tmp;
+      i = p;
+    }
+  }
+
+  function mapHeapPop(heap) {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l].f < heap[m].f) m = l;
+        if (r < heap.length && heap[r].f < heap[m].f) m = r;
+        if (m === i) break;
+        const tmp = heap[m];
+        heap[m] = heap[i];
+        heap[i] = tmp;
+        i = m;
+      }
+    }
+    return top;
+  }
+
+  function findMapPathCells(map, targetCell) {
+    const info = mapInfo(map);
+    const { grid, gw, gh } = info;
+    const cell = map.cell;
+
+    const sx = Math.max(0, Math.min(gw - 1, Math.floor(map.start[0] / cell)));
+    const sy = Math.max(0, Math.min(gh - 1, Math.floor(map.start[1] / cell)));
+    const tx = targetCell[0];
+    const ty = targetCell[1];
+
+    if (!grid[sy] || !grid[sy][sx] || !grid[ty] || !grid[ty][tx]) return null;
+
+    const total = gw * gh;
+    const g = new Float32Array(total).fill(Infinity);
+    const came = new Int32Array(total).fill(-1);
+    const closed = new Uint8Array(total);
+    const startIdx = sy * gw + sx;
+    const goalIdx = ty * gw + tx;
+    const heap = [];
+
+    g[startIdx] = 0;
+    mapHeapPush(heap, { f: mapHeuristic(sx, sy, tx, ty), idx: startIdx });
+
+    while (heap.length) {
+      const { idx } = mapHeapPop(heap);
+      if (closed[idx]) continue;
+      closed[idx] = 1;
+      if (idx === goalIdx) break;
+
+      const x = idx % gw;
+      const y = (idx - x) / gw;
+
+      for (const [dx, dy, base] of MAP_DIRS8) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+        if (!grid[ny][nx]) continue;
+        if (dx && dy && (!grid[y][nx] || !grid[ny][x])) continue;
+
+        const nIdx = ny * gw + nx;
+        if (closed[nIdx]) continue;
+
+        // Небольшой случайный разброс стоимости: маршрут каждый раз новый.
+        const step = base * (1 + Math.random() * 0.55);
+        const tentative = g[idx] + step;
+        if (tentative < g[nIdx]) {
+          g[nIdx] = tentative;
+          came[nIdx] = idx;
+          mapHeapPush(heap, {
+            f: tentative + mapHeuristic(nx, ny, tx, ty),
+            idx: nIdx,
+          });
+        }
+      }
+    }
+
+    if (startIdx !== goalIdx && came[goalIdx] === -1) return null;
+
+    const cells = [];
+    let cur = goalIdx;
+    for (;;) {
+      const x = cur % gw;
+      cells.push([x, (cur - x) / gw]);
+      if (cur === startIdx) break;
+      cur = came[cur];
+      if (cur === -1) return null;
+    }
+    cells.reverse();
+    return cells;
+  }
+
+  function mapLineClear(grid, gw, gh, a, b) {
+    let x0 = a[0];
+    let y0 = a[1];
+    const x1 = b[0];
+    const y1 = b[1];
+    const dx = Math.abs(x1 - x0);
+    const dy = -Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+
+    for (;;) {
+      if (x0 < 0 || y0 < 0 || x0 >= gw || y0 >= gh || !grid[y0][x0]) return false;
+      if (x0 === x1 && y0 === y1) return true;
+      const e2 = 2 * err;
+      if (e2 >= dy) {
+        err += dy;
+        x0 += sx;
+      }
+      if (e2 <= dx) {
+        err += dx;
+        y0 += sy;
+      }
+    }
+  }
+
+  function buildMapPathPoints(map, cells) {
+    const info = mapInfo(map);
+    const { grid, gw, gh } = info;
+
+    const simplified = [cells[0]];
+    let i = 0;
+    while (i < cells.length - 1) {
+      let j = cells.length - 1;
+      while (j > i + 1 && !mapLineClear(grid, gw, gh, cells[i], cells[j])) j -= 1;
+      simplified.push(cells[j]);
+      i = j;
+    }
+
+    let points = simplified.map(([cx, cy]) => [
+      (cx + 0.5) * map.cell,
+      (cy + 0.5) * map.cell,
+    ]);
+
+    // Сглаживание углов (Chaikin), чтобы линия выглядела как маршрут, а не как сетка.
+    for (let k = 0; k < 2; k += 1) {
+      if (points.length < 3) break;
+      const next = [points[0]];
+      for (let m = 0; m < points.length - 1; m += 1) {
+        const [x1, y1] = points[m];
+        const [x2, y2] = points[m + 1];
+        next.push([x1 * 0.75 + x2 * 0.25, y1 * 0.75 + y2 * 0.25]);
+        next.push([x1 * 0.25 + x2 * 0.75, y1 * 0.25 + y2 * 0.75]);
+      }
+      next.push(points[points.length - 1]);
+      points = next;
+    }
+
+    return points.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  }
+
+  function setMapDotPos(x, y) {
+    el.mapDot.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+  }
+
+  function hideMapDot() {
+    el.mapDot.classList.remove("is-visible", "is-searching", "is-landed");
+  }
+
+  function resetMapPathStyles() {
+    el.mapPath.style.transition = "none";
+    el.mapPath.style.strokeDasharray = "none";
+    el.mapPath.style.strokeDashoffset = "0";
+  }
+
+  function hideMapPath() {
+    el.mapPath.classList.remove("is-visible");
+    resetMapPathStyles();
+    el.mapPath.setAttribute("d", "");
+  }
+
+  function showMapPath(points, animate) {
+    if (!points || points.length < 2) return;
+    const d = points
+      .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
+      .join(" ");
+    el.mapPath.setAttribute("d", d);
+    el.mapPath.classList.add("is-visible");
+
+    const reduce =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!animate || reduce) {
+      resetMapPathStyles();
+      return;
+    }
+
+    const len = el.mapPath.getTotalLength();
+    el.mapPath.style.transition = "none";
+    el.mapPath.style.strokeDasharray = `${len}`;
+    el.mapPath.style.strokeDashoffset = `${len}`;
+    void el.mapPath.getBoundingClientRect();
+    el.mapPath.style.transition = "stroke-dashoffset 0.6s ease-out";
+    el.mapPath.style.strokeDashoffset = "0";
+  }
+
+  function mapTargetLabel(target) {
+    return target && target.site ? "Точка на сайте" : "Точка на карте";
+  }
+
+  function renderMap() {
+    const map = currentMap();
+    if (!map) return;
+
+    if (state.map !== map.id) {
+      state.map = map.id;
+      save();
+    }
+
+    el.mapSelect.value = map.id;
+    el.mapPathToggle.checked = !!state.mapShowPath;
+
+    if (el.mapImage.dataset.map !== map.id) {
+      el.mapImage.dataset.map = map.id;
+      el.mapImage.classList.add("is-loading");
+      el.mapImage.src = map.image;
+      el.mapImage.alt = `Карта ${map.name}`;
+    }
+
+    const target = state.mapTarget;
+    if (target) {
+      setMapDotPos(target.x, target.y);
+      el.mapDot.classList.add("is-visible");
+      el.mapDot.classList.remove("is-searching", "is-landed");
+      el.mapEmpty.classList.add("is-hidden");
+      el.mapStage.dataset.state = "landed";
+      el.mapTargetName.textContent = mapTargetLabel(target);
+      if (state.mapShowPath && state.mapPath) {
+        showMapPath(state.mapPath, false);
+        el.mapInfoHint.textContent = "Путь до точки показан";
+      } else {
+        hideMapPath();
+        el.mapInfoHint.textContent =
+          "Включи «Показывать путь», чтобы увидеть маршрут";
+      }
+    } else {
+      hideMapDot();
+      hideMapPath();
+      el.mapEmpty.classList.remove("is-hidden");
+      el.mapStage.dataset.state = "idle";
+      el.mapTargetName.textContent = "—";
+      el.mapInfoHint.textContent = "Точка появится после прокрута";
+    }
+  }
+
+  function resetMapTarget() {
+    state.mapTarget = null;
+    state.mapPath = null;
+    hideMapDot();
+    hideMapPath();
+    el.mapEmpty.classList.remove("is-hidden");
+    el.mapStage.dataset.state = "idle";
+    el.mapTargetName.textContent = "—";
+    el.mapInfoHint.textContent = "Точка появится после прокрута";
+  }
+
+  function spinMap() {
+    if (mapRolling || !maps.length) return;
+    const map = currentMap();
+    if (!map) return;
+
+    const info = mapInfo(map);
+    const target = pickMapTarget(map);
+    if (!target) return;
+
+    const cells = findMapPathCells(map, target.cell);
+    if (!cells) return;
+    const points = buildMapPathPoints(map, cells);
+
+    const targetX = (target.cell[0] + 0.5) * map.cell;
+    const targetY = (target.cell[1] + 0.5) * map.cell;
+
+    mapRolling = true;
+    el.mapRollBtn.disabled = true;
+    el.mapSelect.disabled = true;
+    el.mapStage.dataset.state = "rolling";
+    el.mapEmpty.classList.add("is-hidden");
+    el.mapTargetName.textContent = "Ищем точку…";
+    el.mapInfoHint.textContent = "Красная точка выбирает место на карте";
+    hideMapPath();
+    el.mapDot.classList.add("is-visible");
+    el.mapDot.classList.remove("is-landed");
+    el.mapDot.classList.add("is-searching");
+    haptic("impact", "medium");
+
+    const pool = info.candidates.length ? info.candidates : info.siteCells;
+    const started = performance.now();
+    const duration = 1150;
+
+    function step() {
+      if (!mapRolling) return;
+      const progress = Math.min(1, (performance.now() - started) / duration);
+
+      if (progress < 1) {
+        const c = randomOf(pool);
+        setMapDotPos((c[0] + 0.5) * map.cell, (c[1] + 0.5) * map.cell);
+        setTimeout(step, 55 + 170 * Math.pow(progress, 2.4));
+        return;
+      }
+
+      setMapDotPos(targetX, targetY);
+      el.mapDot.classList.remove("is-searching");
+      el.mapDot.classList.add("is-landed");
+      el.mapStage.dataset.state = "landed";
+      el.mapEmpty.classList.add("is-hidden");
+
+      state.mapTarget = { x: targetX, y: targetY, site: target.site, map: map.id };
+      state.mapPath = points;
+      save();
+
+      el.mapTargetName.textContent = mapTargetLabel(state.mapTarget);
+      el.mapInfoHint.textContent = state.mapShowPath
+        ? "Путь до точки показан"
+        : "Включи «Показывать путь», чтобы увидеть маршрут";
+
+      mapRolling = false;
+      el.mapRollBtn.disabled = false;
+      el.mapSelect.disabled = false;
+      haptic("notify", "success");
+
+      if (state.mapShowPath) {
+        setTimeout(() => {
+          if (!mapRolling && state.mapShowPath && state.mapPath) {
+            showMapPath(state.mapPath, true);
+          }
+        }, 260);
+      }
+    }
+
+    step();
+  }
+
+  function renderMapSelect() {
+    el.mapSelect.innerHTML = "";
+    maps.forEach((map) => {
+      const option = document.createElement("option");
+      option.value = map.id;
+      option.textContent = map.name;
+      el.mapSelect.appendChild(option);
+    });
+    const map = currentMap();
+    if (map) el.mapSelect.value = map.id;
+  }
+
   /* ---------- выбор агентов ---------- */
 
   function setDisabled(id, disabled) {
@@ -1882,7 +2432,8 @@
   /* ---------- вкладки ---------- */
 
   function setTab(tab) {
-    state.tab = tab === "build" || tab === "challenges" ? tab : "roll";
+    state.tab =
+      tab === "build" || tab === "map" || tab === "challenges" ? tab : "roll";
     save();
 
     document.querySelectorAll(".tab").forEach((btn) => {
@@ -1890,6 +2441,7 @@
     });
     el.rollView.hidden = state.tab !== "roll";
     el.buildView.hidden = state.tab !== "build";
+    el.mapView.hidden = state.tab !== "map";
     el.challengeView.hidden = state.tab !== "challenges";
 
     if (state.tab === "build") {
@@ -1899,6 +2451,8 @@
       }
       renderBuildAgent();
     }
+
+    if (state.tab === "map") renderMap();
 
     syncTelegramBack();
   }
@@ -1926,6 +2480,34 @@
     el.spin.addEventListener("click", spin);
     el.buildSpin.addEventListener("click", spinBuild);
     el.challengeBtn.addEventListener("click", spinChallenge);
+    el.mapRollBtn.addEventListener("click", spinMap);
+
+    el.mapSelect.addEventListener("change", () => {
+      if (mapRolling) return;
+      haptic("selection");
+      state.map = el.mapSelect.value;
+      resetMapTarget();
+      save();
+      renderMap();
+    });
+
+    el.mapPathToggle.addEventListener("change", () => {
+      state.mapShowPath = el.mapPathToggle.checked;
+      save();
+      if (mapRolling) return;
+      if (state.mapShowPath && state.mapTarget && state.mapPath) {
+        showMapPath(state.mapPath, true);
+        el.mapInfoHint.textContent = "Путь до точки показан";
+      } else if (state.mapTarget) {
+        hideMapPath();
+        el.mapInfoHint.textContent =
+          "Включи «Показывать путь», чтобы увидеть маршрут";
+      }
+    });
+
+    el.mapImage.addEventListener("load", () => {
+      el.mapImage.classList.remove("is-loading");
+    });
 
     el.pickAgentBtn.addEventListener("click", () => openPicker("pool"));
     el.poolEditBtn.addEventListener("click", () => openPicker("pool"));
@@ -1979,7 +2561,8 @@
         tag === "button" &&
         e.target !== el.spin &&
         e.target !== el.buildSpin &&
-        e.target !== el.challengeBtn
+        e.target !== el.challengeBtn &&
+        e.target !== el.mapRollBtn
       ) {
         // пробел на сфокусированной кнопке пусть работает как обычный клик
         return;
@@ -1987,6 +2570,7 @@
 
       e.preventDefault();
       if (state.tab === "build") spinBuild();
+      else if (state.tab === "map") spinMap();
       else if (state.tab === "challenges") spinChallenge();
       else spin();
     });
@@ -1998,6 +2582,7 @@
       ...weapons.map((w) => w.icon),
       ...roles.map((r) => r.icon),
       ...agents.flatMap((a) => (a.abilities || []).map((ab) => ab.icon)),
+      ...maps.map((m) => m.image),
     ].filter(Boolean);
 
     const unique = Array.from(new Set(sources));
@@ -2033,6 +2618,8 @@
   renderBuildAgent();
   renderChallenge(challengeById(state.challenge));
   renderChallengeHistory();
+  renderMapSelect();
+  renderMap();
   setTab(state.tab);
   bind();
   initTelegram();

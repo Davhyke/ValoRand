@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b141c" />
     <meta name="color-scheme" content="dark" />
-    <title>ValoRand — рандомайзер агентов, оружия, билдов и испытаний</title>
+    <title>ValoRand — рандомайзер агентов, оружия, билдов, карт и испытаний</title>
     <meta
       name="description"
-      content="ValoRand — рандомайзер Valorant: случайный агент, оружие, билд способностей и испытание на раунд."
+      content="ValoRand — рандомайзер Valorant: случайный агент, оружие, билд способностей, точка на карте и испытание на раунд."
     />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="styles.css" />
@@ -22,14 +22,18 @@
       <header class="topbar">
         <div class="brand">
           <h1 class="logo">VALO<span>RAND</span></h1>
-          <p class="tagline">Рандомайзер агентов, оружия, билдов и испытаний</p>
+          <p class="tagline">Рандомайзер агентов, оружия, билдов, карт и испытаний</p>
         </div>
         <nav class="tabs" role="tablist" aria-label="Разделы">
           <button class="tab is-active" data-tab="roll" role="tab" type="button">
             Прокрут
           </button>
           <button class="tab" data-tab="build" role="tab" type="button">
-            Билд на раунд
+            <span class="tab__full">Билд на раунд</span>
+            <span class="tab__short">Билд</span>
+          </button>
+          <button class="tab" data-tab="map" role="tab" type="button">
+            Карта
           </button>
           <button class="tab" data-tab="challenges" role="tab" type="button">
             Испытания
@@ -134,6 +138,57 @@
         <div class="ability-grid" id="abilityGrid"></div>
       </section>
 
+      <!-- ============ КАРТА ============ -->
+      <section class="view" id="mapView" data-view="map" hidden>
+        <div class="map-bar">
+          <label class="map-select">
+            <span class="map-select__label">Карта</span>
+            <select id="mapSelect" aria-label="Выбрать карту"></select>
+          </label>
+          <label class="map-toggle">
+            <input type="checkbox" id="mapPathToggle" />
+            <span class="map-toggle__box" aria-hidden="true"></span>
+            <span class="map-toggle__text">Показывать путь</span>
+          </label>
+        </div>
+
+        <div class="map-stage" id="mapStage" data-state="idle">
+          <div class="map-stage__bg" aria-hidden="true"></div>
+          <img class="map-stage__img" id="mapImage" alt="" draggable="false" />
+          <svg
+            class="map-stage__svg"
+            id="mapSvg"
+            viewBox="0 0 1024 1024"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path class="map-path" id="mapPath" d=""></path>
+            <g class="map-dot" id="mapDot">
+              <circle class="map-dot__halo" r="46"></circle>
+              <circle class="map-dot__ring" r="28"></circle>
+              <circle class="map-dot__core" r="16"></circle>
+            </g>
+          </svg>
+          <div class="map-stage__empty" id="mapEmpty">
+            Выбери карту и нажми «Куда идти»
+          </div>
+        </div>
+
+        <div class="map-info">
+          <span class="map-info__label">Куда идти в этом раунде</span>
+          <strong class="map-info__value" id="mapTargetName">—</strong>
+          <span class="map-info__hint" id="mapInfoHint">
+            Точка появится после прокрута
+          </span>
+        </div>
+
+        <div class="map-actions">
+          <button class="spin" id="mapRollBtn" type="button">
+            Куда идти <kbd>Space</kbd>
+          </button>
+        </div>
+      </section>
+
       <!-- ============ ИСПЫТАНИЯ ============ -->
       <section class="view" id="challengeView" data-view="challenges" hidden>
         <article class="challenge-card is-empty" id="challengeCard" aria-live="polite">
@@ -202,7 +257,7 @@
     <div class="boot" id="boot" role="status" aria-live="polite">
       <div class="boot__inner">
         <div class="boot__logo">VALO<span>RAND</span></div>
-        <p class="boot__tagline">Рандомайзер агентов, оружия, билдов и испытаний</p>
+        <p class="boot__tagline">Рандомайзер агентов, оружия, билдов, карт и испытаний</p>
         <div
           class="boot__bar"
           id="bootBar"

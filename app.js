@@ -45,6 +45,22 @@
     Passive: "P",
   };
 
+  // Порядок ролей в фильтре — как в макете: Дуэлянт, Зачинщик, Страж, Специалист.
+  const ROLE_ORDER = [
+    "dbe8757e-9e92-4ed4-b39f-9dfc589691d4",
+    "1b47567f-8f7b-444b-aae3-b0c634622d10",
+    "5fc02f99-4091-4486-a531-98459a3e95e9",
+    "4ee40330-ecdd-4f2f-98a8-eb1243428373",
+  ];
+
+  // Короткая характеристика роли для подписи на карточке агента.
+  const ROLE_TAGLINE = {
+    "dbe8757e-9e92-4ed4-b39f-9dfc589691d4": "мобильность и риск",
+    "1b47567f-8f7b-444b-aae3-b0c634622d10": "вход и информация",
+    "5fc02f99-4091-4486-a531-98459a3e95e9": "защита флангов",
+    "4ee40330-ecdd-4f2f-98a8-eb1243428373": "контроль пространства",
+  };
+
   // Испытания на раунд. Чтобы добавить новое — просто допиши объект в массив.
   const CHALLENGES = [
     {
@@ -985,6 +1001,8 @@
   const el = {
     rollView: $("#rollView"),
     buildView: $("#buildView"),
+    mapView: $("#mapView"),
+    challengeView: $("#challengeView"),
     board: $("#board"),
     agentCard: $("#agentCard"),
     weaponCard: $("#weaponCard"),
@@ -992,6 +1010,7 @@
     agentName: $("#agentName"),
     agentSub: $("#agentSub"),
     agentRoleIcon: $("#agentRoleIcon"),
+    agentRoleName: $("#agentRoleName"),
     agentPlaceholder: $("#agentPlaceholder"),
     weaponImg: $("#weaponImg"),
     weaponName: $("#weaponName"),
@@ -1001,16 +1020,21 @@
     weaponCount: $("#weaponCount"),
     spin: $("#spinBtn"),
     buildSpin: $("#buildSpinBtn"),
+    rollModeLabel: $("#rollModeLabel"),
+    roleChipsRow: $("#roleChipsRow"),
     roleChips: $("#roleChips"),
+    catChipsRow: $("#catChipsRow"),
     catChips: $("#catChips"),
-    poolInfo: $("#poolInfo"),
-    poolEditBtn: $("#poolEditBtn"),
+    poolTopBtn: $("#poolTopBtn"),
     pickAgentBtn: $("#pickAgentBtn"),
     pickBuildAgentBtn: $("#pickBuildAgentBtn"),
     historyList: $("#historyList"),
     clearBtn: $("#clearBtn"),
+    buildEyebrow: $("#buildEyebrow"),
     buildAgent: $("#buildAgent"),
+    buildPicked: $("#buildPicked"),
     buildNote: $("#buildNote"),
+    buildNoteValue: $("#buildNoteValue"),
     abilityGrid: $("#abilityGrid"),
     modal: $("#agentModal"),
     modalTitle: $("#agentModalTitle"),
@@ -1019,24 +1043,33 @@
     agentPicker: $("#agentPicker"),
     agentsAll: $("#agentsAll"),
     agentsNone: $("#agentsNone"),
-    challengeView: $("#challengeView"),
     challengeCard: $("#challengeCard"),
+    challengeCatRow: $("#challengeCatRow"),
     challengeCat: $("#challengeCat"),
     challengeNum: $("#challengeNum"),
     challengeMark: $("#challengeMark"),
     challengeTitle: $("#challengeTitle"),
     challengeText: $("#challengeText"),
     challengeHint: $("#challengeHint"),
+    challengeFootValue: $("#challengeFootValue"),
+    challengeCode: $("#challengeCode"),
     challengeBtn: $("#challengeBtn"),
     challengeHistoryList: $("#challengeHistoryList"),
-    mapView: $("#mapView"),
+    challengeHistoryCount: $("#challengeHistoryCount"),
     mapSelect: $("#mapSelect"),
+    mapName: $("#mapName"),
+    mapCountMeta: $("#mapCountMeta"),
     mapStage: $("#mapStage"),
     mapImage: $("#mapImage"),
+    mapSites: $("#mapSites"),
     mapDot: $("#mapDot"),
+    mapTargetLabel: $("#mapTargetLabel"),
     mapEmpty: $("#mapEmpty"),
+    mapFootLeft: $("#mapFootLeft"),
+    mapFootRight: $("#mapFootRight"),
     mapTargetName: $("#mapTargetName"),
     mapInfoHint: $("#mapInfoHint"),
+    mapInfoBadge: $("#mapInfoBadge"),
     mapRollBtn: $("#mapRollBtn"),
   };
 
@@ -1100,6 +1133,9 @@
         x: saved.mapTarget.x,
         y: saved.mapTarget.y,
         site: !!saved.mapTarget.site,
+        siteIndex: Number.isInteger(saved.mapTarget.siteIndex)
+          ? saved.mapTarget.siteIndex
+          : null,
         map: activeMapId,
       };
     }
@@ -1163,9 +1199,9 @@
     tgCall(() => tg.ready());
     tgCall(() => tg.expand());
     tgCall(() => tg.disableVerticalSwipes && tg.disableVerticalSwipes());
-    tgCall(() => tg.setHeaderColor && tg.setHeaderColor("#0b141c"));
-    tgCall(() => tg.setBackgroundColor && tg.setBackgroundColor("#0b141c"));
-    tgCall(() => tg.setBottomBarColor && tg.setBottomBarColor("#0b141c"));
+    tgCall(() => tg.setHeaderColor && tg.setHeaderColor("#0c1015"));
+    tgCall(() => tg.setBackgroundColor && tg.setBackgroundColor("#0c1015"));
+    tgCall(() => tg.setBottomBarColor && tg.setBottomBarColor("#0c1015"));
 
     try {
       if (tg.onEvent) tg.onEvent("backButtonClicked", onTelegramBack);
@@ -1250,6 +1286,17 @@
     return copy;
   }
 
+  const pad3 = (n) => String(n).padStart(3, "0");
+
+  function plural(n, forms) {
+    const mod100 = n % 100;
+    const mod10 = n % 10;
+    if (mod100 >= 11 && mod100 <= 14) return forms[2];
+    if (mod10 === 1) return forms[0];
+    if (mod10 >= 2 && mod10 <= 4) return forms[1];
+    return forms[2];
+  }
+
   // Способности, которые участвуют в билде на раунд:
   // пассивка всегда активна, ультимейт копится отдельно — их не крутим.
   const roundAbilities = (agent) =>
@@ -1282,6 +1329,7 @@
       el.agentName.textContent = "—";
       el.agentSub.textContent = "Нажми «Крутить»";
       el.agentRoleIcon.hidden = true;
+      el.agentRoleName.textContent = "Агент";
       return;
     }
     el.agentImg.src = agent.icon;
@@ -1289,11 +1337,15 @@
     el.agentImg.hidden = false;
     el.agentPlaceholder.hidden = true;
     el.agentName.textContent = agent.name;
-    el.agentSub.textContent = agent.role ? agent.role.name : "Агент";
+
+    const roleName = agent.role ? agent.role.name : "Агент";
+    const tagline = agent.role ? ROLE_TAGLINE[agent.role.id] : "";
+    el.agentSub.textContent = tagline ? `${roleName} · ${tagline}` : roleName;
+    el.agentRoleName.textContent = roleName;
 
     if (agent.roleIcon) {
       el.agentRoleIcon.src = agent.roleIcon;
-      el.agentRoleIcon.alt = agent.role ? agent.role.name : "";
+      el.agentRoleIcon.alt = "";
       el.agentRoleIcon.hidden = false;
     } else {
       el.agentRoleIcon.hidden = true;
@@ -1335,6 +1387,7 @@
     el.agentName.textContent = "—";
     el.agentSub.textContent = "Нажми «Крутить»";
     el.agentRoleIcon.hidden = true;
+    el.agentRoleName.textContent = "Агент";
 
     el.weaponImg.hidden = true;
     el.weaponPlaceholder.hidden = false;
@@ -1347,39 +1400,89 @@
   function renderCounts() {
     const pa = poolAgents().length;
     const pw = poolWeapons().length;
-    el.agentCount.textContent = `${pa} из ${agents.length}`;
-    el.weaponCount.textContent = `${pw} из ${weapons.length}`;
+    el.agentCount.textContent = `${pa} / ${agents.length}`;
+    el.weaponCount.textContent = `${pw} / ${weapons.length}`;
 
-    const available =
-      state.mode === "agent" ? pa : state.mode === "weapon" ? pw : Math.min(pa, pw);
+    const available = state.mode === "weapon" ? pw : pa;
     el.spin.disabled = spinning || available === 0;
-
-    el.poolInfo.textContent =
-      pa === agents.length ? `все ${agents.length}` : `${pa} из ${agents.length}`;
   }
 
   function renderMode() {
     el.board.dataset.mode = state.mode;
     document.querySelectorAll(".mode").forEach((btn) => {
-      btn.classList.toggle("is-active", btn.dataset.mode === state.mode);
+      const active = btn.dataset.mode === state.mode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
     });
+    el.rollModeLabel.textContent =
+      state.mode === "weapon" ? "Только оружие" : "Только агент";
+    el.roleChipsRow.hidden = state.mode !== "agent";
+    el.catChipsRow.hidden = state.mode !== "weapon";
   }
 
   function renderChips() {
     el.roleChips.innerHTML = "";
-    roles.forEach((role) => {
+
+    // «Все роли» — сброс фильтра, с иконкой перед названием.
+    const allBtn = document.createElement("button");
+    allBtn.className = "chip chip--all";
+    allBtn.type = "button";
+    allBtn.dataset.role = "all";
+    const allActive = state.roles.length === 0;
+    allBtn.classList.toggle("is-active", allActive);
+    allBtn.setAttribute("aria-pressed", String(allActive));
+    // Инлайн-SVG, чтобы иконка работала и при открытии с file:// (без CORS-запросов).
+    const allIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    allIcon.setAttribute("class", "chip__icon chip__icon--all");
+    allIcon.setAttribute("viewBox", "0 0 24 24");
+    allIcon.setAttribute("aria-hidden", "true");
+    const allPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    allPath.setAttribute(
+      "d",
+      "M7 1.6l4.3 4.3L7 10.2 2.7 5.9 7 1.6zm10 0l4.3 4.3-4.3 4.3-4.3-4.3L17 1.6zM7 13.8l4.3 4.3L7 22.4l-4.3-4.3L7 13.8zm10 0l4.3 4.3-4.3 4.3-4.3-4.3 4.3-4.3z"
+    );
+    allIcon.appendChild(allPath);
+    const allLabel = document.createElement("span");
+    allLabel.textContent = "Все роли";
+    allBtn.append(allIcon, allLabel);
+    allBtn.addEventListener("click", () => {
+      if (!state.roles.length) return;
+      haptic("selection");
+      state.roles = [];
+      save();
+      renderChips();
+      renderCounts();
+    });
+    el.roleChips.appendChild(allBtn);
+
+    const ordered = roles.slice().sort((a, b) => {
+      const ia = ROLE_ORDER.indexOf(a.id);
+      const ib = ROLE_ORDER.indexOf(b.id);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+    ordered.forEach((role) => {
       const btn = document.createElement("button");
       btn.className = "chip";
       btn.type = "button";
       btn.dataset.role = role.id;
+      const active = state.roles.includes(role.id);
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+
+      // Иконка роли всегда перед названием.
       const icon = document.createElement("img");
+      icon.className = "chip__icon";
       icon.src = role.icon;
       icon.alt = "";
+      icon.width = 14;
+      icon.height = 14;
       const label = document.createElement("span");
       label.textContent = role.name;
       btn.append(icon, label);
-      btn.classList.toggle("is-active", state.roles.includes(role.id));
+
       btn.addEventListener("click", () => {
+        haptic("selection");
         toggleInArray(state.roles, role.id);
         save();
         renderChips();
@@ -1392,18 +1495,41 @@
     const categories = CATEGORY_ORDER.filter((cat) =>
       weapons.some((w) => w.category === cat)
     );
+
+    const allCat = document.createElement("button");
+    allCat.className = "chip";
+    allCat.type = "button";
+    const allCatActive = state.categories.length === 0;
+    allCat.classList.toggle("is-active", allCatActive);
+    allCat.setAttribute("aria-pressed", String(allCatActive));
+    const allCatLabel = document.createElement("span");
+    allCatLabel.textContent = "Все категории";
+    allCat.append(allCatLabel);
+    allCat.addEventListener("click", () => {
+      if (!state.categories.length) return;
+      haptic("selection");
+      state.categories = [];
+      save();
+      renderChips();
+      renderCounts();
+    });
+    el.catChips.appendChild(allCat);
+
     categories.forEach((cat) => {
       const count = weapons.filter((w) => w.category === cat).length;
       const btn = document.createElement("button");
       btn.className = "chip";
       btn.type = "button";
+      const active = state.categories.includes(cat);
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
       const label = document.createElement("span");
       label.textContent = CATEGORY_LABELS[cat] || cat;
       const num = document.createElement("small");
       num.textContent = String(count);
       btn.append(label, num);
-      btn.classList.toggle("is-active", state.categories.includes(cat));
       btn.addEventListener("click", () => {
+        haptic("selection");
         toggleInArray(state.categories, cat);
         save();
         renderChips();
@@ -1425,7 +1551,7 @@
     el.historyList.innerHTML = "";
     if (!state.history.length) {
       const li = document.createElement("li");
-      li.className = "history__empty";
+      li.className = "history-empty";
       li.textContent = "Пока пусто — крути!";
       el.historyList.appendChild(li);
       return;
@@ -1434,29 +1560,46 @@
     state.history.forEach((entry) => {
       const agent = agents.find((a) => a.id === entry.agent) || null;
       const weapon = weapons.find((w) => w.id === entry.weapon) || null;
+      if (!agent && !weapon) return;
+
       const li = document.createElement("li");
       const btn = document.createElement("button");
-      btn.className = "hist";
       btn.type = "button";
-      btn.title = [agent && agent.name, weapon && (WEAPON_RU[weapon.name] || weapon.name)]
-        .filter(Boolean)
-        .join(" · ");
+      btn.className = agent ? "hist-dot hist-dot--agent" : "hist-dot hist-dot--weapon";
+
+      const parts = [];
+      if (agent) parts.push(agent.name);
+      if (weapon) parts.push(WEAPON_RU[weapon.name] || weapon.name);
+      const label = parts.join(" · ");
+      btn.title = label;
+      btn.setAttribute("aria-label", `${label} — применить`);
 
       if (agent) {
         const img = document.createElement("img");
         img.src = agent.icon;
-        img.alt = agent.name;
-        btn.appendChild(img);
-      }
-      if (weapon) {
-        const img = document.createElement("img");
-        img.className = "hist__weapon";
-        img.src = weapon.icon;
-        img.alt = weapon.name;
+        img.alt = "";
         btn.appendChild(img);
       }
 
+      if (weapon) {
+        if (agent) {
+          const badge = document.createElement("span");
+          badge.className = "hist-dot__badge";
+          const wimg = document.createElement("img");
+          wimg.src = weapon.icon;
+          wimg.alt = "";
+          badge.appendChild(wimg);
+          btn.appendChild(badge);
+        } else {
+          const img = document.createElement("img");
+          img.src = weapon.icon;
+          img.alt = "";
+          btn.appendChild(img);
+        }
+      }
+
       btn.addEventListener("click", () => {
+        haptic("selection");
         if (agent && state.mode !== "weapon") {
           applyAgent(agent);
           flashCard(el.agentCard);
@@ -1491,9 +1634,12 @@
       empty.className = "build-agent__empty";
       empty.textContent = "Агент не выбран";
       el.buildAgent.appendChild(empty);
-      el.abilityGrid.innerHTML = "";
-      el.buildNote.textContent =
-        "Выбери агента и прокрути, какими способностями играть этот раунд.";
+      el.buildEyebrow.textContent = "Агент не выбран";
+      el.pickBuildAgentBtn.textContent = "Выбрать";
+      el.buildPicked.textContent = "Нет агента";
+      el.abilityGrid.innerHTML =
+        '<p class="ability-empty">Выбери агента, чтобы увидеть его способности и прокрутить билд на раунд.</p>';
+      el.buildNoteValue.textContent = "—";
       el.buildSpin.disabled = true;
       return;
     }
@@ -1507,9 +1653,23 @@
     const name = document.createElement("strong");
     name.textContent = agent.name;
     const role = document.createElement("span");
-    role.textContent = agent.role ? agent.role.name : "Агент";
+    role.className = "build-agent__role";
+    if (agent.roleIcon) {
+      const ri = document.createElement("img");
+      ri.src = agent.roleIcon;
+      ri.alt = "";
+      role.appendChild(ri);
+    }
+    const count = roundAbilities(agent).length;
+    const countLabel = plural(count, ["способность", "способности", "способностей"]);
+    role.appendChild(
+      document.createTextNode(`${agent.role ? agent.role.name : "Агент"} · ${count} ${countLabel}`)
+    );
     text.append(name, role);
     el.buildAgent.append(icon, text);
+
+    el.buildEyebrow.textContent = `Агент · ${agent.name}`;
+    el.pickBuildAgentBtn.textContent = "Сменить";
 
     const picks =
       state.build && state.build.agentId === agent.id && Array.isArray(state.build.picks)
@@ -1521,53 +1681,62 @@
 
     if (picks) updateBuildNote(agent, picks);
     else {
-      el.buildNote.textContent = `Способностей у агента: ${roundAbilities(agent).length}. Прокрути билд на этот раунд.`;
+      el.buildPicked.textContent = `В прокруте ${count}`;
+      el.buildNoteValue.textContent = "Нажми «Крутить билд»";
     }
+  }
+
+  function makeAbilityCard(ability, stateName) {
+    const card = document.createElement("article");
+    card.className = "ability";
+    card.dataset.slot = ability.slot;
+    if (ability.desc) card.title = ability.desc;
+    if (stateName === "picked") card.classList.add("is-picked");
+    else if (stateName === "skipped") card.classList.add("is-skipped");
+    else if (stateName === "ult") card.classList.add("ability--ult");
+
+    const key = document.createElement("span");
+    key.className = "ability__key";
+    key.textContent = SLOT_KEY[ability.slot] || "?";
+
+    const wrap = document.createElement("span");
+    wrap.className = "ability__icon-wrap";
+    const img = document.createElement("img");
+    img.className = "ability__icon";
+    img.src = ability.icon;
+    img.alt = "";
+    wrap.appendChild(img);
+
+    const name = document.createElement("h3");
+    name.className = "ability__name";
+    name.textContent = ability.name;
+
+    const status = document.createElement("span");
+    status.className = "ability__state";
+    if (stateName === "picked") status.textContent = "В билде";
+    else if (stateName === "skipped") status.textContent = "Пропуск";
+    else if (stateName === "ult") status.textContent = "Ультимейт · всегда";
+
+    card.append(key, wrap, name, status);
+    return card;
   }
 
   function renderAbilities(agent, picks) {
     el.abilityGrid.innerHTML = "";
     roundAbilities(agent).forEach((ability) => {
-      const card = document.createElement("article");
-      card.className = "ability";
-      card.dataset.slot = ability.slot;
-
-      if (picks) {
-        card.classList.add(picks.includes(ability.slot) ? "is-picked" : "is-skipped");
-      }
-
-      const key = document.createElement("span");
-      key.className = "ability__key";
-      key.textContent = SLOT_KEY[ability.slot] || "?";
-
-      const img = document.createElement("img");
-      img.className = "ability__icon";
-      img.src = ability.icon;
-      img.alt = ability.name;
-
-      const body = document.createElement("div");
-      const name = document.createElement("h3");
-      name.className = "ability__name";
-      name.textContent = ability.name;
-      const desc = document.createElement("p");
-      desc.className = "ability__desc";
-      desc.textContent = ability.desc;
-      const status = document.createElement("span");
-      status.className = "ability__state";
-      body.append(name, desc, status);
-
-      card.append(key, img, body);
-      el.abilityGrid.appendChild(card);
+      const stateName = picks ? (picks.includes(ability.slot) ? "picked" : "skipped") : "idle";
+      el.abilityGrid.appendChild(makeAbilityCard(ability, stateName));
     });
+
+    const ultimate = (agent.abilities || []).find((ab) => ab.slot === "Ultimate");
+    if (ultimate) el.abilityGrid.appendChild(makeAbilityCard(ultimate, "ult"));
   }
 
   function updateBuildNote(agent, picks) {
     const list = roundAbilities(agent);
     const names = list.filter((a) => picks.includes(a.slot)).map((a) => a.name);
-    const strong = document.createElement("strong");
-    strong.textContent = `${picks.length} из ${list.length}`;
-    el.buildNote.textContent = "";
-    el.buildNote.append("Билд на раунд: ", strong, ` — ${names.join(", ")}`);
+    el.buildPicked.textContent = `Выбрано ${picks.length} из ${list.length}`;
+    el.buildNoteValue.textContent = names.length ? names.join(" · ") : "—";
   }
 
   function flashBuild() {
@@ -1700,54 +1869,76 @@
 
   function renderChallenge(challenge) {
     const has = !!challenge;
+    const idx = has ? CHALLENGES.indexOf(challenge) + 1 : 0;
+    const num = has ? pad3(idx) : "—";
     el.challengeCard.classList.toggle("is-empty", !has);
-    el.challengeCat.hidden = !has;
-    el.challengeMark.hidden = has;
-    el.challengeHint.textContent = `В пуле ${CHALLENGES.length} испытаний`;
+    el.challengeCatRow.hidden = !has;
+    el.challengeHint.textContent = has ? "Выбрано на раунд" : `В пуле ${CHALLENGES.length} испытаний`;
+    el.challengeFootValue.textContent = has ? challenge.tag : "Случайный челлендж";
+    el.challengeCode.textContent = has ? `VR-${num}` : "VR-000";
+    el.challengeMark.textContent = has ? num : "?";
+    el.challengeNum.textContent = `# ${num}`;
 
     if (!has) {
       el.challengeCat.textContent = "";
       el.challengeTitle.textContent = "Случайное испытание";
       el.challengeText.textContent =
         "Нажми «Бросить испытание», и игра выберет челлендж на следующий раунд.";
-      el.challengeNum.textContent = "";
       return;
     }
 
     el.challengeCat.textContent = challenge.tag;
     el.challengeTitle.textContent = challenge.title;
     el.challengeText.textContent = challenge.text;
-    el.challengeNum.textContent = `#${CHALLENGES.indexOf(challenge) + 1} из ${CHALLENGES.length}`;
   }
 
   function renderChallengeHistory() {
     el.challengeHistoryList.innerHTML = "";
 
     const items = state.challengeHistory.map(challengeById).filter(Boolean);
+    el.challengeHistoryCount.textContent = `${items.length} ${plural(items.length, [
+      "испытание",
+      "испытания",
+      "испытаний",
+    ])}`;
+
     if (!items.length) {
       const li = document.createElement("li");
-      li.className = "history__empty";
+      li.className = "history-empty";
       li.textContent = "Пока пусто — брось испытание!";
       el.challengeHistoryList.appendChild(li);
       return;
     }
 
     items.forEach((challenge) => {
+      const idx = CHALLENGES.indexOf(challenge) + 1;
       const li = document.createElement("li");
       const btn = document.createElement("button");
-      btn.className = "hist hist--challenge";
+      btn.className = "hist-row";
       btn.type = "button";
       btn.title = challenge.text;
 
-      const tag = document.createElement("span");
-      tag.className = "hist__tag";
-      tag.textContent = challenge.tag;
+      const num = document.createElement("span");
+      num.className = "hist-row__num";
+      num.textContent = pad3(idx);
 
+      const body = document.createElement("span");
+      body.className = "hist-row__body";
       const name = document.createElement("span");
-      name.className = "hist__name";
+      name.className = "hist-row__name";
       name.textContent = challenge.title;
+      const meta = document.createElement("span");
+      meta.className = "hist-row__meta";
+      meta.textContent = `${challenge.tag} · #${pad3(idx)}`;
+      body.append(name, meta);
 
-      btn.append(tag, name);
+      const arrow = document.createElement("span");
+      arrow.className = "hist-row__arrow";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.innerHTML =
+        '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+
+      btn.append(num, body, arrow);
       btn.addEventListener("click", () => {
         if (challengeRolling) return;
         haptic("selection");
@@ -1887,7 +2078,7 @@
     }
 
     const siteCells = [];
-    (map.sites || []).forEach(([sx, sy]) => {
+    (map.sites || []).forEach(([sx, sy], siteIndex) => {
       const cx = Math.floor(sx / cell);
       const cy = Math.floor(sy / cell);
       let added = 0;
@@ -1897,7 +2088,7 @@
           const y = cy + dy;
           if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
           if (!reach[y][x] || !isClear(x, y)) continue;
-          siteCells.push([x, y]);
+          siteCells.push({ cell: [x, y], siteIndex });
           added += 1;
         }
       }
@@ -1911,7 +2102,7 @@
             best = c;
           }
         }
-        if (best) siteCells.push(best);
+        if (best) siteCells.push({ cell: best, siteIndex });
       }
     });
 
@@ -1922,20 +2113,36 @@
 
   function pickMapTarget(map) {
     const info = mapInfo(map);
-    const useSite = info.siteCells.length > 0 && Math.random() < 0.62;
-    const pool = useSite ? info.siteCells : info.candidates;
-    if (!pool.length) return null;
+    const useSite =
+      info.siteCells.length > 0 && (Math.random() < 0.62 || !info.candidates.length);
+    const rawPool = useSite ? info.siteCells : info.candidates;
+    if (!rawPool.length) return null;
+    const pool = useSite
+      ? rawPool
+      : rawPool.map((c) => ({ cell: c, siteIndex: null }));
 
     const prev = state.mapTarget;
     const prevX = prev ? Math.floor(prev.x / map.cell) : null;
     const prevY = prev ? Math.floor(prev.y / map.cell) : null;
 
-    let cell = randomOf(pool);
+    let pick = randomOf(pool);
     for (let i = 0; i < 10 && prev; i += 1) {
-      if (Math.hypot(cell[0] - prevX, cell[1] - prevY) >= 4) break;
-      cell = randomOf(pool);
+      if (Math.hypot(pick.cell[0] - prevX, pick.cell[1] - prevY) >= 4) break;
+      pick = randomOf(pool);
     }
-    return { cell, site: useSite };
+    return { cell: pick.cell, site: useSite, siteIndex: useSite ? pick.siteIndex : null };
+  }
+
+  function siteLetter(index) {
+    return String.fromCharCode(65 + index);
+  }
+
+  function targetLetter(target) {
+    if (!target || !target.site || !Number.isInteger(target.siteIndex)) return null;
+    const map = currentMap();
+    const count = map && map.sites ? map.sites.length : 0;
+    if (target.siteIndex < 0 || target.siteIndex >= count) return null;
+    return siteLetter(target.siteIndex);
   }
 
   function setMapDotPos(x, y) {
@@ -1947,7 +2154,76 @@
   }
 
   function mapTargetLabel(target) {
+    const letter = targetLetter(target);
+    if (letter) return `Точка ${letter}`;
     return target && target.site ? "Точка на сайте" : "Точка на карте";
+  }
+
+  function updateMapSites(map, target) {
+    el.mapSites.innerHTML = "";
+    const activeLetter = targetLetter(target);
+    (map.sites || []).forEach(([sx, sy], i) => {
+      const letter = siteLetter(i);
+      const badge = document.createElement("span");
+      badge.className = "map-site";
+      if (activeLetter === letter) badge.classList.add("is-target");
+      badge.style.left = `${(sx / 1024) * 100}%`;
+      badge.style.top = `${(sy / 1024) * 100}%`;
+      badge.textContent = letter;
+      el.mapSites.appendChild(badge);
+    });
+  }
+
+  function updateMapTargetUI(map, target, stateName) {
+    const letter = targetLetter(target);
+    const sector = `Сектор ${String(map.name).toUpperCase()}`;
+
+    if (stateName === "landed" && target) {
+      updateMapSites(map, target);
+      const lx = (target.x / 1024) * 100;
+      const ly = (target.y / 1024) * 100;
+      el.mapTargetLabel.textContent = letter ? `Точка ${letter}` : "Цель";
+      el.mapTargetLabel.style.left = `${lx}%`;
+      el.mapTargetLabel.style.top = `${ly}%`;
+      el.mapTargetLabel.classList.toggle("is-below", target.y < 230);
+      el.mapTargetLabel.classList.add("is-visible");
+      el.mapFootLeft.textContent = `${sector} · цель ${letter || "—"}`;
+      el.mapFootRight.textContent = `X ${Math.round(target.x)} · Y ${Math.round(target.y)}`;
+      if (letter) {
+        el.mapInfoBadge.textContent = letter;
+      } else {
+        el.mapInfoBadge.innerHTML =
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>';
+      }
+      el.mapInfoBadge.classList.remove("is-idle", "is-point");
+      el.mapTargetName.textContent = mapTargetLabel(target);
+      el.mapInfoHint.textContent = letter
+        ? `Сайт ${letter} · отмечено на карте`
+        : "Точка на карте · вне сайта";
+      return;
+    }
+
+    el.mapTargetLabel.classList.remove("is-visible");
+
+    if (stateName === "searching") {
+      updateMapSites(map, null);
+      el.mapFootLeft.textContent = `${sector} · цель —`;
+      el.mapFootRight.textContent = "X — · Y —";
+      el.mapInfoBadge.textContent = "…";
+      el.mapInfoBadge.classList.remove("is-idle", "is-point");
+      el.mapTargetName.textContent = "Ищем точку…";
+      el.mapInfoHint.textContent = "Красная точка выбирает место на карте";
+      return;
+    }
+
+    updateMapSites(map, null);
+    el.mapFootLeft.textContent = `${sector} · цель —`;
+    el.mapFootRight.textContent = "X — · Y —";
+    el.mapInfoBadge.textContent = "?";
+    el.mapInfoBadge.classList.add("is-idle");
+    el.mapInfoBadge.classList.remove("is-point");
+    el.mapTargetName.textContent = "—";
+    el.mapInfoHint.textContent = "Точка появится после прокрута";
   }
 
   function renderMap() {
@@ -1960,6 +2236,12 @@
     }
 
     el.mapSelect.value = map.id;
+    el.mapName.textContent = map.name;
+    el.mapCountMeta.textContent = `${maps.length} ${plural(maps.length, [
+      "карта",
+      "карты",
+      "карт",
+    ])}`;
 
     if (el.mapImage.dataset.map !== map.id) {
       el.mapImage.dataset.map = map.id;
@@ -1975,14 +2257,12 @@
       el.mapDot.classList.remove("is-searching", "is-landed");
       el.mapEmpty.classList.add("is-hidden");
       el.mapStage.dataset.state = "landed";
-      el.mapTargetName.textContent = mapTargetLabel(target);
-      el.mapInfoHint.textContent = "Точка выбрана на этот раунд";
+      updateMapTargetUI(map, target, "landed");
     } else {
       hideMapDot();
       el.mapEmpty.classList.remove("is-hidden");
       el.mapStage.dataset.state = "idle";
-      el.mapTargetName.textContent = "—";
-      el.mapInfoHint.textContent = "Точка появится после прокрута";
+      updateMapTargetUI(map, null, "idle");
     }
   }
 
@@ -1991,8 +2271,8 @@
     hideMapDot();
     el.mapEmpty.classList.remove("is-hidden");
     el.mapStage.dataset.state = "idle";
-    el.mapTargetName.textContent = "—";
-    el.mapInfoHint.textContent = "Точка появится после прокрута";
+    const map = currentMap();
+    if (map) updateMapTargetUI(map, null, "idle");
   }
 
   function spinMap() {
@@ -2012,14 +2292,15 @@
     el.mapSelect.disabled = true;
     el.mapStage.dataset.state = "rolling";
     el.mapEmpty.classList.add("is-hidden");
-    el.mapTargetName.textContent = "Ищем точку…";
-    el.mapInfoHint.textContent = "Красная точка выбирает место на карте";
+    updateMapTargetUI(map, null, "searching");
     el.mapDot.classList.add("is-visible");
     el.mapDot.classList.remove("is-landed");
     el.mapDot.classList.add("is-searching");
     haptic("impact", "medium");
 
-    const pool = info.candidates.length ? info.candidates : info.siteCells;
+    const pool = info.candidates.length
+      ? info.candidates
+      : info.siteCells.map((entry) => entry.cell);
     const started = performance.now();
     const duration = 1150;
 
@@ -2040,11 +2321,16 @@
       el.mapStage.dataset.state = "landed";
       el.mapEmpty.classList.add("is-hidden");
 
-      state.mapTarget = { x: targetX, y: targetY, site: target.site, map: map.id };
+      state.mapTarget = {
+        x: targetX,
+        y: targetY,
+        site: target.site,
+        siteIndex: target.siteIndex,
+        map: map.id,
+      };
       save();
 
-      el.mapTargetName.textContent = mapTargetLabel(state.mapTarget);
-      el.mapInfoHint.textContent = "Точка выбрана на этот раунд";
+      updateMapTargetUI(map, state.mapTarget, "landed");
 
       mapRolling = false;
       el.mapRollBtn.disabled = false;
@@ -2080,6 +2366,7 @@
     cell.className = "pick";
 
     const img = document.createElement("img");
+    img.className = "pick__avatar";
     img.src = agent.icon;
     img.alt = "";
 
@@ -2089,7 +2376,13 @@
 
     const role = document.createElement("span");
     role.className = "pick__role";
-    role.textContent = agent.role ? agent.role.name : "";
+    if (agent.roleIcon) {
+      const roleIcon = document.createElement("img");
+      roleIcon.src = agent.roleIcon;
+      roleIcon.alt = "";
+      role.appendChild(roleIcon);
+    }
+    role.appendChild(document.createTextNode(agent.role ? agent.role.name : ""));
 
     cell.append(img, name, role);
     return cell;
@@ -2232,7 +2525,7 @@
     });
 
     el.pickAgentBtn.addEventListener("click", () => openPicker("pool"));
-    el.poolEditBtn.addEventListener("click", () => openPicker("pool"));
+    el.poolTopBtn.addEventListener("click", () => openPicker("pool"));
     el.pickBuildAgentBtn.addEventListener("click", () => openPicker("select"));
 
     el.modal.querySelectorAll("[data-close]").forEach((node) => {

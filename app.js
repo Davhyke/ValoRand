@@ -1,7 +1,29 @@
 (function () {
   "use strict";
 
-  const { agents, weapons, roles, maps = [] } = window.VALO_DATA;
+  const {
+    agents,
+    weapons,
+    roles,
+    maps = [],
+    skins: skinData = null,
+  } = window.VALO_DATA;
+
+  const SKINS = skinData && Array.isArray(skinData.skins) ? skinData.skins : [];
+  const SKIN_TIERS =
+    skinData && Array.isArray(skinData.tiers) && skinData.tiers.length
+      ? skinData.tiers
+      : [{ id: "", name: "Стандартный скин", short: "Стандарт", color: "#8b949e", rank: -1 }];
+
+  const skinsByWeapon = new Map();
+  const skinById = new Map();
+  const skinTierById = new Map();
+  SKIN_TIERS.forEach((tier) => skinTierById.set(tier.id, tier));
+  SKINS.forEach((skin) => {
+    skinById.set(skin.id, skin);
+    if (!skinsByWeapon.has(skin.weapon)) skinsByWeapon.set(skin.weapon, []);
+    skinsByWeapon.get(skin.weapon).push(skin);
+  });
 
   const CATEGORY_LABELS = {
     Sidearm: "Пистолеты",
@@ -10,9 +32,10 @@
     Rifle: "Винтовки",
     Sniper: "Снайперские",
     Heavy: "Тяжёлое",
+    Melee: "Ножи",
   };
 
-  const CATEGORY_ORDER = ["Sidearm", "SMG", "Shotgun", "Rifle", "Sniper", "Heavy"];
+  const CATEGORY_ORDER = ["Sidearm", "SMG", "Shotgun", "Rifle", "Sniper", "Heavy", "Melee"];
 
   const SLOT_KEY = {
     Grenade: "C",
@@ -984,6 +1007,9 @@
     challengeHistory: [],
     map: null,
     mapTarget: null,
+    skinWeapon: null,
+    skinDisabled: {},
+    skinCurrent: null,
   };
 
   let spinning = false;
@@ -991,7 +1017,14 @@
   let challengeRolling = false;
   let mapRolling = false;
   let teamRolling = false;
+  let skinRolling = false;
   let pickerMode = "pool";
+
+  // Состояние меню выбора скинов (не сохраняется между сессиями).
+  let skinPickerWeapon = null;
+  let skinPickerRarities = [];
+  let skinPickerSearch = "";
+  let skinPickerOrder = [];
 
   const $ = (sel) => document.querySelector(sel);
 
@@ -1005,8 +1038,32 @@
     rollView: $("#rollView"),
     teamView: $("#teamView"),
     buildView: $("#buildView"),
+    skinsView: $("#skinsView"),
     mapView: $("#mapView"),
     challengeView: $("#challengeView"),
+    skinsMeta: $("#skinsMeta"),
+    skinWeaponChips: $("#skinWeaponChips"),
+    skinCard: $("#skinCard"),
+    skinTierName: $("#skinTierName"),
+    skinPickBtn: $("#skinPickBtn"),
+    skinPoolCount: $("#skinPoolCount"),
+    skinPlaceholder: $("#skinPlaceholder"),
+    skinImage: $("#skinImage"),
+    skinEyebrow: $("#skinEyebrow"),
+    skinName: $("#skinName"),
+    skinNameEn: $("#skinNameEn"),
+    skinSpin: $("#skinSpinBtn"),
+    skinModal: $("#skinModal"),
+    skinModalTitle: $("#skinModalTitle"),
+    skinRarityChips: $("#skinRarityChips"),
+    skinSearch: $("#skinSearch"),
+    skinSearchClear: $("#skinSearchClear"),
+    skinPicker: $("#skinPicker"),
+    skinPickerEmpty: $("#skinPickerEmpty"),
+    skinFilterReset: $("#skinFilterReset"),
+    skinModalNote: $("#skinModalNote"),
+    skinSelectAll: $("#skinSelectAll"),
+    skinSelectNone: $("#skinSelectNone"),
     board: $("#board"),
     agentCard: $("#agentCard"),
     weaponCard: $("#weaponCard"),
@@ -1111,7 +1168,7 @@
     }
     if (!saved || typeof saved !== "object") return;
 
-    if (["build", "map", "challenges", "roll", "team"].includes(saved.tab)) {
+    if (["build", "map", "challenges", "roll", "team", "skins"].includes(saved.tab)) {
       state.tab = saved.tab;
     }
     if (saved.mode === "agent" || saved.mode === "weapon") state.mode = saved.mode;
@@ -1159,6 +1216,32 @@
       state.challengeHistory = saved.challengeHistory
         .filter((id) => CHALLENGES.some((c) => c.id === id))
         .slice(0, CHALLENGE_HISTORY_LIMIT);
+    }
+    if (typeof saved.skinWeapon === "string" && skinsByWeapon.has(saved.skinWeapon)) {
+      state.skinWeapon = saved.skinWeapon;
+    }
+    if (
+      saved.skinDisabled &&
+      typeof saved.skinDisabled === "object" &&
+      !Array.isArray(saved.skinDisabled)
+    ) {
+      Object.keys(saved.skinDisabled).forEach((weaponId) => {
+        const list = saved.skinDisabled[weaponId];
+        const weaponSkins = skinsByWeapon.get(weaponId);
+        if (!Array.isArray(list) || !weaponSkins) return;
+        const valid = new Set(weaponSkins.map((skin) => skin.id));
+        const ids = list.filter(
+          (id, index, arr) =>
+            typeof id === "string" && valid.has(id) && arr.indexOf(id) === index
+        );
+        if (ids.length) state.skinDisabled[weaponId] = ids;
+      });
+    }
+    if (typeof saved.skinCurrent === "string") {
+      const skin = skinById.get(saved.skinCurrent);
+      if (skin && skin.weapon === currentSkinWeapon().id) {
+        state.skinCurrent = skin.id;
+      }
     }
     if (typeof saved.map === "string" && maps.some((m) => m.id === saved.map)) {
       state.map = saved.map;
@@ -1218,6 +1301,11 @@
   }
 
   function onTelegramBack() {
+    if (!el.skinModal.hidden) {
+      haptic("selection");
+      closeSkinModal();
+      return;
+    }
     if (!el.mapModal.hidden) {
       haptic("selection");
       closeMapModal();
@@ -1236,7 +1324,8 @@
 
   function syncTelegramBack() {
     if (!inTelegram || !tg.BackButton) return;
-    const show = !el.modal.hidden || !el.mapModal.hidden || state.tab !== "roll";
+    const show =
+      !el.skinModal.hidden || !el.modal.hidden || !el.mapModal.hidden || state.tab !== "roll";
     tgCall(() => (show ? tg.BackButton.show() : tg.BackButton.hide()));
   }
 
@@ -1416,7 +1505,9 @@
     el.weaponName.title = weapon.name;
 
     const parts = [CATEGORY_LABELS[weapon.category] || weapon.category];
-    parts.push(weapon.cost ? `${weapon.cost} кр.` : "бесплатно");
+    if (weapon.category !== "Melee") {
+      parts.push(weapon.cost ? `${weapon.cost} кр.` : "бесплатно");
+    }
     el.weaponSub.textContent = parts.join(" · ");
   }
 
@@ -2925,7 +3016,10 @@
   }
 
   function syncBodyLock() {
-    document.body.classList.toggle("no-scroll", !el.modal.hidden || !el.mapModal.hidden);
+    document.body.classList.toggle(
+      "no-scroll",
+      !el.skinModal.hidden || !el.modal.hidden || !el.mapModal.hidden
+    );
   }
 
   function openMapModal() {
@@ -3065,21 +3159,501 @@
     syncTelegramBack();
   }
 
+  /* ---------- скины ---------- */
+
+  function normalizeSkinText(value) {
+    return String(value || "")
+      .toLowerCase()
+      .replace(/ё/g, "е")
+      .replace(/\u00a0/g, " ")
+      .replace(/["'«»„“”`´’]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function skinTier(skin) {
+    return (
+      skinTierById.get(skin && skin.tier) ||
+      skinTierById.get("") || {
+        id: "",
+        name: "Стандартный скин",
+        short: "Стандарт",
+        color: "#8b949e",
+        rank: -1,
+      }
+    );
+  }
+
+  function skinsWeapons() {
+    const rank = (category) => {
+      const index = CATEGORY_ORDER.indexOf(category);
+      return index === -1 ? 99 : index;
+    };
+    return weapons
+      .filter((weapon) => (skinsByWeapon.get(weapon.id) || []).length > 0)
+      .sort(
+        (a, b) => rank(a.category) - rank(b.category) || a.name.localeCompare(b.name, "en")
+      );
+  }
+
+  function currentSkinWeapon() {
+    const known = state.skinWeapon
+      ? weapons.find(
+          (weapon) => weapon.id === state.skinWeapon && skinsByWeapon.has(weapon.id)
+        )
+      : null;
+    if (known) return known;
+    const vandal = weapons.find(
+      (weapon) => weapon.name === "Vandal" && skinsByWeapon.has(weapon.id)
+    );
+    if (vandal) return vandal;
+    return skinsWeapons()[0] || { id: null, name: "Оружие", icon: "", category: "" };
+  }
+
+  function disabledSkins(weaponId) {
+    const list = state.skinDisabled[weaponId];
+    return Array.isArray(list) ? list : [];
+  }
+
+  function poolSkins(weaponId) {
+    const all = skinsByWeapon.get(weaponId) || [];
+    const off = disabledSkins(weaponId);
+    if (!off.length) return all.slice();
+    return all.filter((skin) => !off.includes(skin.id));
+  }
+
+  function currentSkin() {
+    if (!state.skinCurrent) return null;
+    const skin = skinById.get(state.skinCurrent);
+    if (!skin) return null;
+    const weapon = currentSkinWeapon();
+    return skin.weapon === weapon.id ? skin : null;
+  }
+
+  function setSkinDisabled(weaponId, skinId, disabled) {
+    if (!skinsByWeapon.has(weaponId)) return;
+    const list = disabledSkins(weaponId).slice();
+    const index = list.indexOf(skinId);
+    if (disabled && index === -1) list.push(skinId);
+    if (!disabled && index !== -1) list.splice(index, 1);
+    if (list.length) state.skinDisabled[weaponId] = list;
+    else delete state.skinDisabled[weaponId];
+    save();
+  }
+
+  function keepSkinChipVisible(chip) {
+    if (!chip) return;
+    const row = chip.closest(".chips-row");
+    if (!row) return;
+    const chipRect = chip.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    if (!chipRect.width) return;
+    const target =
+      row.scrollLeft +
+      (chipRect.left - rowRect.left) -
+      (row.clientWidth - chipRect.width) / 2;
+    row.scrollLeft = Math.max(0, target);
+  }
+
+  function centerActiveSkinChip() {
+    keepSkinChipVisible(el.skinWeaponChips.querySelector(".chip.is-active"));
+  }
+
+  function renderSkinWeaponChips() {
+    const weaponNow = currentSkinWeapon();
+    el.skinWeaponChips.innerHTML = "";
+
+    skinsWeapons().forEach((weapon) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip";
+      btn.dataset.weapon = weapon.id;
+      const active = weapon.id === weaponNow.id;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+
+      const icon = document.createElement("img");
+      icon.className = "chip__icon chip__weapon-icon";
+      icon.src = weapon.icon;
+      icon.alt = "";
+      icon.width = 24;
+      icon.height = 12;
+      const label = document.createElement("span");
+      label.textContent = weapon.name;
+      btn.append(icon, label);
+
+      btn.addEventListener("click", () => {
+        if (skinRolling) return;
+        haptic("selection");
+        if (state.skinWeapon !== weapon.id) {
+          state.skinWeapon = weapon.id;
+          if (state.skinCurrent) {
+            const skin = skinById.get(state.skinCurrent);
+            if (!skin || skin.weapon !== weapon.id) state.skinCurrent = null;
+          }
+          save();
+          renderSkinWeaponChips();
+          centerActiveSkinChip();
+          renderSkinCard(currentSkin());
+          renderSkinCounts();
+        }
+      });
+
+      el.skinWeaponChips.appendChild(btn);
+    });
+  }
+
+  function renderSkinCard(skin) {
+    const weapon = currentSkinWeapon();
+    const tier = skin ? skinTier(skin) : null;
+    el.skinCard.classList.toggle("is-empty", !skin);
+    el.skinCard.style.setProperty("--rarity", tier ? tier.color : "#8b949e");
+
+    if (!skin) {
+      el.skinImage.hidden = true;
+      el.skinImage.removeAttribute("src");
+      el.skinImage.alt = "";
+      el.skinPlaceholder.hidden = false;
+      el.skinTierName.textContent = "Скин";
+      el.skinEyebrow.textContent =
+        weapon.id ? `Скин на ${weapon.name}` : "Скин на оружие";
+      el.skinName.textContent = "—";
+      el.skinName.removeAttribute("title");
+      el.skinNameEn.removeAttribute("title");
+      const total = weapon.id ? (skinsByWeapon.get(weapon.id) || []).length : 0;
+      const pool = weapon.id ? poolSkins(weapon.id).length : 0;
+      el.skinNameEn.textContent =
+        total && !pool ? "Пул пуст — включи скины в настройках" : "Нажми «Крутить скин»";
+      return;
+    }
+
+    el.skinImage.src = skin.img;
+    el.skinImage.alt = skin.en || skin.ru;
+    el.skinImage.hidden = false;
+    el.skinPlaceholder.hidden = true;
+    el.skinTierName.textContent = tier.name;
+    el.skinEyebrow.textContent = `${weapon.name} · скин на раунд`;
+    el.skinName.textContent = skin.ru;
+    el.skinName.title = skin.ru;
+    el.skinNameEn.textContent = skin.en || "—";
+    el.skinNameEn.title = skin.en || "";
+  }
+
+  function renderSkinCounts() {
+    const weapon = currentSkinWeapon();
+    const total = weapon.id ? (skinsByWeapon.get(weapon.id) || []).length : 0;
+    const pool = weapon.id ? poolSkins(weapon.id).length : 0;
+    el.skinPoolCount.textContent = `${pool} / ${total}`;
+    el.skinSpin.disabled = skinRolling || pool === 0;
+    el.skinPickBtn.disabled = skinRolling;
+    el.skinsMeta.textContent = `${SKINS.length} ${plural(SKINS.length, [
+      "скин",
+      "скина",
+      "скинов",
+    ])} в базе`;
+  }
+
+  function syncSkinPoolUI() {
+    renderSkinCard(currentSkin());
+    renderSkinCounts();
+  }
+
+  function renderSkinsTab() {
+    renderSkinWeaponChips();
+    renderSkinCard(currentSkin());
+    renderSkinCounts();
+    requestAnimationFrame(centerActiveSkinChip);
+  }
+
+  async function spinSkins() {
+    if (skinRolling) return;
+    const weapon = currentSkinWeapon();
+    const pool = weapon.id ? poolSkins(weapon.id) : [];
+    if (!pool.length) return;
+
+    skinRolling = true;
+    el.skinSpin.disabled = true;
+    el.skinPickBtn.disabled = true;
+    haptic("impact", "medium");
+
+    const previous = currentSkin();
+    const fresh = previous ? pool.filter((skin) => skin.id !== previous.id) : pool;
+    const finalSkin = randomOf(fresh.length ? fresh : pool);
+
+    await roll(el.skinCard, pool, renderSkinCard, finalSkin, 1450);
+
+    state.skinCurrent = finalSkin.id;
+    save();
+    skinRolling = false;
+    renderSkinCounts();
+    haptic("notify", "success");
+  }
+
+  /* ---------- выбор скинов ---------- */
+
+  function availableSkinTiers(weaponId) {
+    const counts = new Map();
+    (skinsByWeapon.get(weaponId) || []).forEach((skin) => {
+      const key = skin.tier || "";
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return SKIN_TIERS.filter((tier) => counts.has(tier.id)).map((tier) => ({
+      tier,
+      count: counts.get(tier.id),
+    }));
+  }
+
+  function renderSkinRarityChips() {
+    const weaponId = skinPickerWeapon;
+    el.skinRarityChips.innerHTML = "";
+    if (!weaponId) return;
+
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "chip chip--rarity";
+    const allActive = skinPickerRarities.length === 0;
+    allBtn.classList.toggle("is-active", allActive);
+    allBtn.setAttribute("aria-pressed", String(allActive));
+    const allLabel = document.createElement("span");
+    allLabel.textContent = "Все редкости";
+    allBtn.append(allLabel);
+    allBtn.addEventListener("click", () => {
+      if (!skinPickerRarities.length) return;
+      haptic("selection");
+      skinPickerRarities = [];
+      renderSkinRarityChips();
+      applySkinPickerFilters();
+      el.skinPicker.scrollTop = 0;
+    });
+    el.skinRarityChips.appendChild(allBtn);
+
+    availableSkinTiers(weaponId).forEach(({ tier, count }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip chip--rarity";
+      btn.style.setProperty("--tier", tier.color);
+      const active = skinPickerRarities.includes(tier.id);
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+
+      const dot = document.createElement("span");
+      dot.className = "chip__dot";
+      dot.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.textContent = tier.short || tier.name;
+      const num = document.createElement("small");
+      num.textContent = String(count);
+      btn.append(dot, label, num);
+
+      btn.addEventListener("click", () => {
+        haptic("selection");
+        toggleInArray(skinPickerRarities, tier.id);
+        renderSkinRarityChips();
+        applySkinPickerFilters();
+        el.skinPicker.scrollTop = 0;
+      });
+      el.skinRarityChips.appendChild(btn);
+    });
+  }
+
+  function skinSearchTokens(query) {
+    const normalized = normalizeSkinText(query);
+    return normalized ? normalized.split(" ").filter(Boolean) : [];
+  }
+
+  function skinPickerNoteText() {
+    const weaponId = skinPickerWeapon;
+    if (!weaponId) return "";
+    const total = (skinsByWeapon.get(weaponId) || []).length;
+    const pool = poolSkins(weaponId).length;
+    const shown = el.skinPicker.querySelectorAll(".skin-pick:not([hidden])").length;
+    let text = `В пуле: ${pool} из ${total}`;
+    if (shown !== total) text += ` · найдено ${shown}`;
+    if (!pool) text += " · выбери хотя бы один";
+    return text;
+  }
+
+  function applySkinPickerFilters() {
+    const tokens = skinSearchTokens(skinPickerSearch);
+    const rarityFilter = skinPickerRarities.length > 0;
+    let visible = 0;
+
+    Array.from(el.skinPicker.children).forEach((tile) => {
+      const matchTier = !rarityFilter || skinPickerRarities.includes(tile.dataset.tier);
+      const hay = tile.dataset.hay || "";
+      const matchQuery = !tokens.length || tokens.every((token) => hay.includes(token));
+      const show = matchTier && matchQuery;
+      tile.hidden = !show;
+      if (show) visible += 1;
+    });
+
+    el.skinPicker.hidden = visible === 0;
+    el.skinPickerEmpty.hidden = visible !== 0;
+    el.skinSelectAll.disabled = visible === 0;
+    el.skinSelectNone.disabled = visible === 0;
+    el.skinModalNote.textContent = skinPickerNoteText();
+  }
+
+  function syncSkinSearchClear() {
+    el.skinSearchClear.hidden = !el.skinSearch.value;
+  }
+
+  function renderSkinPickerGrid() {
+    const weaponId = skinPickerWeapon;
+    el.skinPicker.innerHTML = "";
+    if (!weaponId) return;
+
+    const off = disabledSkins(weaponId);
+    skinPickerOrder.forEach((skin) => {
+      const tier = skinTier(skin);
+      const isOff = off.includes(skin.id);
+
+      const tile = document.createElement("label");
+      tile.className = "skin-pick";
+      tile.dataset.tier = skin.tier || "";
+      tile.dataset.hay = normalizeSkinText(`${skin.ru} ${skin.en}`);
+      tile.dataset.skin = skin.id;
+      tile.style.setProperty("--tier", tier.color);
+      tile.classList.toggle("is-off", isOff);
+
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "pick__input";
+      input.checked = !isOff;
+      input.setAttribute("aria-label", `${skin.ru}: участвует в прокруте`);
+
+      const box = document.createElement("span");
+      box.className = "pick__check skin-pick__check";
+
+      const media = document.createElement("span");
+      media.className = "skin-pick__media";
+      const img = document.createElement("img");
+      img.src = skin.img;
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.draggable = false;
+      media.appendChild(img);
+
+      const dot = document.createElement("span");
+      dot.className = "skin-pick__tier";
+      dot.title = tier.name;
+
+      const body = document.createElement("span");
+      body.className = "skin-pick__body";
+      const nameRu = document.createElement("span");
+      nameRu.className = "skin-pick__ru";
+      nameRu.textContent = skin.ru;
+      const nameEn = document.createElement("span");
+      nameEn.className = "skin-pick__en";
+      nameEn.textContent = skin.en;
+      body.append(nameRu, nameEn);
+
+      tile.append(input, box, media, dot, body);
+
+      input.addEventListener("change", () => {
+        haptic("selection");
+        tile.classList.toggle("is-off", !input.checked);
+        setSkinDisabled(weaponId, skin.id, !input.checked);
+        syncSkinPoolUI();
+        el.skinModalNote.textContent = skinPickerNoteText();
+      });
+
+      el.skinPicker.appendChild(tile);
+    });
+
+    applySkinPickerFilters();
+  }
+
+  function openSkinModal() {
+    if (skinRolling) return;
+    const weapon = currentSkinWeapon();
+    if (!weapon.id) return;
+
+    skinPickerWeapon = weapon.id;
+    skinPickerRarities = [];
+    skinPickerSearch = "";
+    el.skinSearch.value = "";
+    syncSkinSearchClear();
+    skinPickerOrder = shuffle((skinsByWeapon.get(weapon.id) || []).slice());
+    el.skinModalTitle.textContent = `Скины ${weapon.name}`;
+
+    renderSkinRarityChips();
+    renderSkinPickerGrid();
+    el.skinPicker.scrollTop = 0;
+
+    el.skinModal.hidden = false;
+    syncBodyLock();
+    syncTelegramBack();
+    const close = el.skinModal.querySelector(".modal__close");
+    if (close) close.focus();
+  }
+
+  function closeSkinModal() {
+    if (el.skinModal.hidden) return;
+    el.skinModal.hidden = true;
+    syncBodyLock();
+    syncTelegramBack();
+    syncSkinPoolUI();
+    centerActiveSkinChip();
+  }
+
+  function resetSkinFilters() {
+    skinPickerRarities = [];
+    skinPickerSearch = "";
+    el.skinSearch.value = "";
+    syncSkinSearchClear();
+    renderSkinRarityChips();
+    applySkinPickerFilters();
+    el.skinPicker.scrollTop = 0;
+  }
+
+  function setVisibleSkinTiles(enabled) {
+    const weaponId = skinPickerWeapon;
+    if (!weaponId) return;
+    const tiles = Array.from(el.skinPicker.querySelectorAll(".skin-pick:not([hidden])"));
+    if (!tiles.length) return;
+
+    const list = disabledSkins(weaponId).slice();
+    tiles.forEach((tile) => {
+      const input = tile.querySelector(".pick__input");
+      const id = tile.dataset.skin;
+      if (input) input.checked = enabled;
+      tile.classList.toggle("is-off", !enabled);
+      const index = list.indexOf(id);
+      if (!enabled && index === -1) list.push(id);
+      if (enabled && index !== -1) list.splice(index, 1);
+    });
+
+    if (list.length) state.skinDisabled[weaponId] = list;
+    else delete state.skinDisabled[weaponId];
+    save();
+    syncSkinPoolUI();
+    el.skinModalNote.textContent = skinPickerNoteText();
+  }
+
   /* ---------- вкладки ---------- */
 
   function setTab(tab) {
     state.tab =
-      tab === "build" || tab === "map" || tab === "challenges" || tab === "team"
+      tab === "build" ||
+      tab === "map" ||
+      tab === "challenges" ||
+      tab === "team" ||
+      tab === "skins"
         ? tab
         : "roll";
     save();
 
     document.querySelectorAll(".tab").forEach((btn) => {
-      btn.classList.toggle("is-active", btn.dataset.tab === state.tab);
+      const active = btn.dataset.tab === state.tab;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
     });
     el.rollView.hidden = state.tab !== "roll";
     el.teamView.hidden = state.tab !== "team";
     el.buildView.hidden = state.tab !== "build";
+    el.skinsView.hidden = state.tab !== "skins";
     el.mapView.hidden = state.tab !== "map";
     el.challengeView.hidden = state.tab !== "challenges";
 
@@ -3091,6 +3665,7 @@
       renderBuildAgent();
     }
 
+    if (state.tab === "skins") renderSkinsTab();
     if (state.tab === "map") renderMap();
 
     syncTelegramBack();
@@ -3141,6 +3716,38 @@
     });
 
     el.buildSpin.addEventListener("click", spinBuild);
+    el.skinSpin.addEventListener("click", spinSkins);
+    el.skinPickBtn.addEventListener("click", openSkinModal);
+    el.skinModal.querySelectorAll("[data-close-skins]").forEach((node) => {
+      node.addEventListener("click", closeSkinModal);
+    });
+    el.skinSelectAll.addEventListener("click", () => {
+      if (!el.skinSelectAll.disabled) haptic("selection");
+      setVisibleSkinTiles(true);
+    });
+    el.skinSelectNone.addEventListener("click", () => {
+      if (!el.skinSelectNone.disabled) haptic("selection");
+      setVisibleSkinTiles(false);
+    });
+    el.skinFilterReset.addEventListener("click", () => {
+      haptic("selection");
+      resetSkinFilters();
+    });
+    el.skinSearch.addEventListener("input", () => {
+      skinPickerSearch = el.skinSearch.value;
+      syncSkinSearchClear();
+      applySkinPickerFilters();
+      el.skinPicker.scrollTop = 0;
+    });
+    el.skinSearchClear.addEventListener("click", () => {
+      skinPickerSearch = "";
+      el.skinSearch.value = "";
+      syncSkinSearchClear();
+      applySkinPickerFilters();
+      el.skinPicker.scrollTop = 0;
+      el.skinSearch.focus();
+    });
+
     el.challengeBtn.addEventListener("click", spinChallenge);
     el.mapRollBtn.addEventListener("click", spinMap);
 
@@ -3192,6 +3799,10 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        if (!el.skinModal.hidden) {
+          closeSkinModal();
+          return;
+        }
         if (!el.mapModal.hidden) {
           closeMapModal();
           return;
@@ -3201,7 +3812,13 @@
           return;
         }
       }
-      if (el.modal.hidden === false || el.mapModal.hidden === false) return;
+      if (
+        el.modal.hidden === false ||
+        el.mapModal.hidden === false ||
+        el.skinModal.hidden === false
+      ) {
+        return;
+      }
       if (e.code !== "Space") return;
 
       const tag = (e.target.tagName || "").toLowerCase();
@@ -3211,6 +3828,7 @@
         e.target !== el.spin &&
         e.target !== el.teamSpin &&
         e.target !== el.buildSpin &&
+        e.target !== el.skinSpin &&
         e.target !== el.challengeBtn &&
         e.target !== el.mapRollBtn
       ) {
@@ -3221,6 +3839,7 @@
       e.preventDefault();
       if (state.tab === "team") spinTeam();
       else if (state.tab === "build") spinBuild();
+      else if (state.tab === "skins") spinSkins();
       else if (state.tab === "map") spinMap();
       else if (state.tab === "challenges") spinChallenge();
       else spin();
@@ -3270,6 +3889,7 @@
   renderTeam();
   renderBuildAgent();
   renderEconomy();
+  renderSkinsTab();
   renderChallenge(challengeById(state.challenge));
   renderChallengeHistory();
   renderMapSelect();

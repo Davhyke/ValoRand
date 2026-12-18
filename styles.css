@@ -2765,24 +2765,36 @@ svg {
   aspect-ratio: 16 / 10;
   border-radius: 11px;
   overflow: hidden;
-  border: 1px solid rgba(236, 232, 225, 0.06);
+  border: 1px solid rgba(236, 232, 225, 0.08);
   background: radial-gradient(90% 90% at 50% 45%, #1c2733 0%, #0d131a 100%);
+}
+
+.map-pick__thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to top, rgba(9, 13, 18, 0.5) 0%, rgba(9, 13, 18, 0) 48%);
 }
 
 .map-pick__thumb img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  padding: 4px;
+  object-fit: cover;
   display: block;
-  filter: saturate(0.85) brightness(1.04);
+  filter: saturate(0.95) brightness(0.94);
   -webkit-user-drag: none;
   pointer-events: none;
-  transition: transform 0.2s var(--ease);
+  transition: transform 0.25s var(--ease), filter 0.25s;
 }
 
 .map-pick:hover .map-pick__thumb img {
-  transform: scale(1.04);
+  transform: scale(1.05);
+  filter: saturate(1.02) brightness(1);
+}
+
+.map-pick.is-current .map-pick__thumb img {
+  filter: saturate(1) brightness(1);
 }
 
 .map-pick__row {

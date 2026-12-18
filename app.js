@@ -14,29 +14,6 @@
 
   const CATEGORY_ORDER = ["Sidearm", "SMG", "Shotgun", "Rifle", "Sniper", "Heavy"];
 
-  // Официальные русские названия оружия (для новых стволов оставляем оригинал).
-  const WEAPON_RU = {
-    Classic: "Классик",
-    Shorty: "Коротыш",
-    Frenzy: "Френзи",
-    Ghost: "Призрак",
-    Bandit: "Бандит",
-    Sheriff: "Шериф",
-    Bucky: "Баки",
-    Marshal: "Маршал",
-    Stinger: "Стингер",
-    Ares: "Арес",
-    Spectre: "Спектр",
-    Judge: "Судья",
-    Bulldog: "Бульдог",
-    Guardian: "Стражник",
-    Outlaw: "Изгой",
-    Phantom: "Фантом",
-    Vandal: "Вандал",
-    Odin: "Один",
-    Operator: "Оператор",
-  };
-
   const SLOT_KEY = {
     Grenade: "C",
     Ability1: "Q",
@@ -1372,7 +1349,7 @@
     el.weaponImg.hidden = false;
     el.weaponPlaceholder.hidden = true;
 
-    el.weaponName.textContent = WEAPON_RU[weapon.name] || weapon.name;
+    el.weaponName.textContent = weapon.name;
     el.weaponName.title = weapon.name;
 
     const parts = [CATEGORY_LABELS[weapon.category] || weapon.category];
@@ -1576,7 +1553,7 @@
 
       const parts = [];
       if (agent) parts.push(agent.name);
-      if (weapon) parts.push(WEAPON_RU[weapon.name] || weapon.name);
+      if (weapon) parts.push(weapon.name);
       const label = parts.join(" · ");
       btn.title = label;
       btn.setAttribute("aria-label", `${label} — применить`);
@@ -2368,7 +2345,7 @@
       thumb.className = "map-pick__thumb";
 
       const img = document.createElement("img");
-      img.src = map.image;
+      img.src = map.cover || map.image;
       img.alt = "";
       img.loading = "lazy";
       img.draggable = false;
@@ -2687,6 +2664,7 @@
       ...roles.map((r) => r.icon),
       ...agents.flatMap((a) => (a.abilities || []).map((ab) => ab.icon)),
       ...maps.map((m) => m.image),
+      ...maps.map((m) => m.cover),
     ].filter(Boolean);
 
     const unique = Array.from(new Set(sources));

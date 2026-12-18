@@ -38,6 +38,28 @@
     "4ee40330-ecdd-4f2f-98a8-eb1243428373": "контроль пространства",
   };
 
+  const TEAM_SIZE = 5;
+
+  // Закупка: ориентировочные цены способностей (сигнатурная E бесплатна).
+  const ECO_MODES = ["auto", "eco", "force", "full"];
+  const ECO_MODE_TITLES = {
+    eco: "Эко-раунд",
+    force: "Форс-закуп",
+    full: "Фулл-закуп",
+  };
+  const SHIELD_OPTIONS = {
+    none: { name: "Без щитов", cost: 0 },
+    light: { name: "Лёгкие щиты", cost: 400 },
+    heavy: { name: "Тяжёлые щиты", cost: 1000 },
+  };
+  const ABILITY_COST = {
+    Grenade: 200,
+    Ability1: 200,
+    Ability2: 0,
+    Ultimate: 0,
+    Passive: 0,
+  };
+
   // Испытания на раунд. Чтобы добавить новое — просто допиши объект в массив.
   const CHALLENGES = [
     {
@@ -954,6 +976,9 @@
     disabledAgents: [],
     currentAgent: null,
     build: null,
+    team: [],
+    credits: 3900,
+    ecoMode: "auto",
     history: [],
     challenge: null,
     challengeHistory: [],
@@ -965,6 +990,7 @@
   let building = false;
   let challengeRolling = false;
   let mapRolling = false;
+  let teamRolling = false;
   let pickerMode = "pool";
 
   const $ = (sel) => document.querySelector(sel);
@@ -977,6 +1003,7 @@
 
   const el = {
     rollView: $("#rollView"),
+    teamView: $("#teamView"),
     buildView: $("#buildView"),
     mapView: $("#mapView"),
     challengeView: $("#challengeView"),
@@ -1004,6 +1031,12 @@
     catChips: $("#catChips"),
     pickAgentBtn: $("#pickAgentBtn"),
     pickBuildAgentBtn: $("#pickBuildAgentBtn"),
+    teamMeta: $("#teamMeta"),
+    teamRoster: $("#teamRoster"),
+    teamSummary: $("#teamSummary"),
+    teamSummaryValue: $("#teamSummaryValue"),
+    teamSpin: $("#teamSpinBtn"),
+    teamSpinLabel: $("#teamSpinLabel"),
     historyList: $("#historyList"),
     clearBtn: $("#clearBtn"),
     buildEyebrow: $("#buildEyebrow"),
@@ -1012,6 +1045,21 @@
     buildNote: $("#buildNote"),
     buildNoteValue: $("#buildNoteValue"),
     abilityGrid: $("#abilityGrid"),
+    ecoModeLabel: $("#ecoModeLabel"),
+    ecoCredits: $("#ecoCredits"),
+    ecoRange: $("#ecoRange"),
+    ecoMinus: $("#ecoMinus"),
+    ecoPlus: $("#ecoPlus"),
+    ecoWeaponImg: $("#ecoWeaponImg"),
+    ecoWeaponName: $("#ecoWeaponName"),
+    ecoWeaponCost: $("#ecoWeaponCost"),
+    ecoShieldName: $("#ecoShieldName"),
+    ecoShieldCost: $("#ecoShieldCost"),
+    ecoAbilities: $("#ecoAbilities"),
+    ecoAbilityCost: $("#ecoAbilityCost"),
+    ecoTotal: $("#ecoTotal"),
+    ecoLeft: $("#ecoLeft"),
+    ecoNote: $("#ecoNote"),
     modal: $("#agentModal"),
     modalTitle: $("#agentModalTitle"),
     modalDesc: $("#agentModalDesc"),
@@ -1063,7 +1111,9 @@
     }
     if (!saved || typeof saved !== "object") return;
 
-    if (["build", "map", "challenges", "roll"].includes(saved.tab)) state.tab = saved.tab;
+    if (["build", "map", "challenges", "roll", "team"].includes(saved.tab)) {
+      state.tab = saved.tab;
+    }
     if (saved.mode === "agent" || saved.mode === "weapon") state.mode = saved.mode;
     if (Array.isArray(saved.roles)) {
       state.roles = saved.roles.filter((id) => roles.some((r) => r.id === id));
@@ -1084,6 +1134,19 @@
     if (saved.build && agents.some((a) => a.id === saved.build.agentId)) {
       state.build = saved.build;
     }
+    if (Array.isArray(saved.team)) {
+      const ids = saved.team.filter(
+        (id, index, list) =>
+          typeof id === "string" &&
+          agents.some((a) => a.id === id) &&
+          list.indexOf(id) === index
+      );
+      if (ids.length === TEAM_SIZE) state.team = ids;
+    }
+    if (Number.isFinite(saved.credits)) {
+      state.credits = Math.max(0, Math.min(9000, Math.round(saved.credits / 100) * 100));
+    }
+    if (ECO_MODES.includes(saved.ecoMode)) state.ecoMode = saved.ecoMode;
     if (Array.isArray(saved.history)) {
       state.history = saved.history
         .filter((h) => h && typeof h === "object")
@@ -1607,6 +1670,260 @@
     setTimeout(() => card.classList.remove("is-landed"), 500);
   }
 
+  /* ---------- команда ---------- */
+
+  function roleDisplayName(roleId) {
+    const role = roles.find((item) => item.id === roleId);
+    return role ? role.name : "Агент";
+  }
+
+  function teamAgents() {
+    return Array.from({ length: TEAM_SIZE }, (_, index) => {
+      const id = state.team[index];
+      return id ? agents.find((agent) => agent.id === id) || null : null;
+    });
+  }
+
+  function teamSlotRole(index) {
+    return index < ROLE_ORDER.length ? ROLE_ORDER[index] : null;
+  }
+
+  function makeTeamSlot(agent, index) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "team-slot";
+    button.dataset.slot = String(index);
+    if (!agent) button.classList.add("is-empty");
+    if (teamRolling) button.classList.add("is-rolling");
+
+    const requiredRole = teamSlotRole(index);
+    const requiredName = requiredRole ? roleDisplayName(requiredRole) : "Флекс";
+    const actualName = agent && agent.role ? agent.role.name : "";
+    const roleText = requiredRole
+      ? requiredName
+      : agent
+        ? `Флекс · ${actualName}`
+        : "Флекс";
+
+    button.setAttribute(
+      "aria-label",
+      agent
+        ? `${requiredName}: ${agent.name}, ${actualName}. Перекрутить агента`
+        : `${requiredName}: свободный слот. Собрать состав`
+    );
+
+    const avatar = document.createElement("span");
+    avatar.className = "team-slot__avatar";
+    if (agent) {
+      const img = document.createElement("img");
+      img.src = agent.icon;
+      img.alt = "";
+      img.draggable = false;
+      avatar.appendChild(img);
+      if (agent.roleIcon) {
+        const badge = document.createElement("img");
+        badge.className = "team-slot__badge";
+        badge.src = agent.roleIcon;
+        badge.alt = "";
+        avatar.appendChild(badge);
+      }
+    } else {
+      const placeholder = document.createElement("span");
+      placeholder.className = "team-slot__placeholder";
+      placeholder.textContent = "?";
+      avatar.appendChild(placeholder);
+    }
+
+    const text = document.createElement("span");
+    text.className = "team-slot__text";
+
+    const role = document.createElement("span");
+    role.className = "team-slot__role";
+    const roleIcon = roles.find(
+      (item) => item.id === (requiredRole || (agent && agent.role ? agent.role.id : null))
+    );
+    if (roleIcon && (requiredRole || agent)) {
+      const icon = document.createElement("img");
+      icon.src = roleIcon.icon;
+      icon.alt = "";
+      role.appendChild(icon);
+    }
+    role.appendChild(document.createTextNode(roleText));
+
+    const name = document.createElement("strong");
+    name.className = "team-slot__name";
+    name.textContent = agent ? agent.name : "—";
+
+    text.append(role, name);
+
+    const action = document.createElement("span");
+    action.className = "team-slot__action";
+    action.setAttribute("aria-hidden", "true");
+    action.innerHTML = agent
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11a4 4 0 0 1 4 4v1"/><path d="m4 7 3-3M4 7l3 3"/><path d="M20 17H9a4 4 0 0 1-4-4v-1"/><path d="m20 17-3-3M20 17l-3 3"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>';
+
+    button.append(avatar, text, action);
+    return button;
+  }
+
+  function renderTeam(fresh) {
+    const list = teamAgents();
+    const filled = list.filter(Boolean).length;
+    el.teamRoster.innerHTML = "";
+
+    list.forEach((agent, index) => {
+      const item = document.createElement("li");
+      item.className = "team-roster__item";
+      const slot = makeTeamSlot(agent, index);
+      if (fresh && agent) {
+        slot.classList.add("is-fresh");
+        slot.style.animationDelay = `${index * 45}ms`;
+      }
+      item.appendChild(slot);
+      el.teamRoster.appendChild(item);
+    });
+
+    el.teamMeta.textContent = `${filled} / ${TEAM_SIZE}`;
+    el.teamSpinLabel.textContent = filled ? "Пересобрать состав" : "Собрать состав";
+    el.teamSpin.disabled = teamRolling;
+
+    if (filled === TEAM_SIZE) {
+      const flex = list[TEAM_SIZE - 1];
+      const flexRole = flex && flex.role ? flex.role.name : "—";
+      el.teamSummaryValue.textContent = `5 уникальных агентов · флекс: ${flexRole}`;
+      el.teamSummary.hidden = false;
+    } else {
+      el.teamSummary.hidden = true;
+    }
+  }
+
+  function makeBalancedTeam() {
+    const used = new Set();
+    const result = [];
+
+    const take = (pool) => {
+      const free = pool.filter((agent) => !used.has(agent.id));
+      if (!free.length) return null;
+      const agent = randomOf(free);
+      used.add(agent.id);
+      return agent.id;
+    };
+
+    ROLE_ORDER.forEach((roleId) => {
+      const id = take(agents.filter((agent) => agent.role && agent.role.id === roleId));
+      if (id) result.push(id);
+    });
+
+    const flex = take(agents);
+    if (flex) result.push(flex);
+
+    while (result.length < TEAM_SIZE) {
+      const id = take(agents);
+      if (!id) break;
+      result.push(id);
+    }
+
+    return result.slice(0, TEAM_SIZE);
+  }
+
+  function makePreviewTeam() {
+    const used = new Set();
+    const result = [];
+
+    for (let index = 0; index < TEAM_SIZE; index += 1) {
+      const roleId = teamSlotRole(index);
+      let pool = agents.filter(
+        (agent) =>
+          !used.has(agent.id) && (!roleId || (agent.role && agent.role.id === roleId))
+      );
+      if (!pool.length) pool = agents.filter((agent) => !used.has(agent.id));
+      const agent = randomOf(pool);
+      if (!agent) break;
+      used.add(agent.id);
+      result.push(agent.id);
+    }
+
+    return result;
+  }
+
+  function spinTeam() {
+    if (teamRolling) return;
+    teamRolling = true;
+    el.teamSpin.disabled = true;
+    haptic("impact", "medium");
+
+    const finalTeam = makeBalancedTeam();
+    const started = performance.now();
+    const duration = 1050;
+
+    function step() {
+      const progress = Math.min(1, (performance.now() - started) / duration);
+      if (progress < 1) {
+        state.team = makePreviewTeam();
+        renderTeam();
+        setTimeout(step, 55 + 190 * progress * progress * progress);
+        return;
+      }
+
+      state.team = finalTeam;
+      save();
+      teamRolling = false;
+      renderTeam(true);
+      haptic("notify", "success");
+    }
+
+    step();
+  }
+
+  function rerollTeamSlot(index) {
+    if (teamRolling) return;
+    if (state.team.length !== TEAM_SIZE) {
+      spinTeam();
+      return;
+    }
+
+    const used = new Set(state.team.filter((_, i) => i !== index));
+    const roleId = teamSlotRole(index);
+    let pool = agents.filter(
+      (agent) =>
+        !used.has(agent.id) && (!roleId || (agent.role && agent.role.id === roleId))
+    );
+    if (!pool.length) pool = agents.filter((agent) => !used.has(agent.id));
+    if (!pool.length) return;
+
+    const currentId = state.team[index];
+    const fresh = pool.filter((agent) => agent.id !== currentId);
+    const finalPool = fresh.length ? fresh : pool;
+    const finalAgent = randomOf(finalPool);
+
+    teamRolling = true;
+    el.teamSpin.disabled = true;
+    haptic("impact", "light");
+
+    const started = performance.now();
+    const duration = 480;
+
+    function step() {
+      const progress = Math.min(1, (performance.now() - started) / duration);
+      if (progress < 1) {
+        const preview = randomOf(finalPool);
+        state.team[index] = preview.id;
+        renderTeam();
+        setTimeout(step, 45 + 110 * progress * progress * progress);
+        return;
+      }
+
+      state.team[index] = finalAgent.id;
+      save();
+      teamRolling = false;
+      renderTeam(true);
+      haptic("notify", "success");
+    }
+
+    step();
+  }
+
   /* ---------- билд на раунд ---------- */
 
   function renderBuildAgent() {
@@ -1625,6 +1942,7 @@
         '<p class="ability-empty">Выбери агента, чтобы увидеть его способности и прокрутить билд на раунд.</p>';
       el.buildNoteValue.textContent = "—";
       el.buildSpin.disabled = true;
+      renderEconomy();
       return;
     }
 
@@ -1668,6 +1986,7 @@
       el.buildPicked.textContent = `В прокруте ${count}`;
       el.buildNoteValue.textContent = "Нажми «Крутить билд»";
     }
+    renderEconomy();
   }
 
   function makeAbilityCard(ability, stateName) {
@@ -1769,12 +2088,235 @@
         building = false;
         el.buildSpin.disabled = false;
         updateBuildNote(agent, finalPicks);
+        renderEconomy();
         flashBuild();
         haptic("notify", "success");
       }, 110);
     }
 
     step();
+  }
+
+  /* ---------- экономика ---------- */
+
+  function weaponByName(name) {
+    return weapons.find((weapon) => weapon.name === name) || null;
+  }
+
+  function effectiveEcoMode(mode, credits) {
+    if (mode !== "auto") return mode;
+    if (credits >= 3900) return "full";
+    if (credits >= 1900) return "force";
+    return "eco";
+  }
+
+  function orderedEconomyAbilities(agent, picks) {
+    if (!agent) return [];
+    const picked = Array.isArray(picks) ? picks : [];
+    const order = { Ability2: 0, Ability1: 1, Grenade: 2 };
+    return roundAbilities(agent)
+      .map((ability) => ({
+        ...ability,
+        cost: ABILITY_COST[ability.slot] || 0,
+        picked: picked.includes(ability.slot),
+      }))
+      .sort((a, b) => {
+        if (a.picked !== b.picked) return a.picked ? -1 : 1;
+        return (order[a.slot] ?? 9) - (order[b.slot] ?? 9);
+      });
+  }
+
+  function economyPlan() {
+    const credits = state.credits;
+    const requested = state.ecoMode;
+    let mode = effectiveEcoMode(requested, credits);
+    let weaponName = "Classic";
+    let shieldKey = "none";
+
+    if (mode === "full") {
+      if (credits >= 2900) {
+        weaponName = "Vandal";
+        shieldKey = credits >= 3900 ? "heavy" : credits >= 3300 ? "light" : "none";
+      } else {
+        mode = "force";
+      }
+    }
+
+    if (mode === "force") {
+      if (credits >= 2600) {
+        weaponName = "Spectre";
+        shieldKey = "heavy";
+      } else if (credits >= 2000) {
+        weaponName = "Spectre";
+        shieldKey = "light";
+      } else if (credits >= 1950) {
+        weaponName = "Marshal";
+        shieldKey = "heavy";
+      } else if (credits >= 1350) {
+        weaponName = "Marshal";
+        shieldKey = "light";
+      } else if (credits >= 900) {
+        weaponName = "Ghost";
+        shieldKey = "light";
+      } else if (credits >= 500) {
+        weaponName = "Ghost";
+        shieldKey = "none";
+      } else {
+        weaponName = "Classic";
+        shieldKey = "none";
+      }
+    }
+
+    if (mode === "eco") {
+      weaponName = credits >= 500 ? "Ghost" : "Classic";
+      shieldKey = "none";
+    }
+
+    const weapon = weaponByName(weaponName) || weapons[0];
+    const shield = SHIELD_OPTIONS[shieldKey] || SHIELD_OPTIONS.none;
+    const agent = agents.find((item) => item.id === state.currentAgent) || null;
+    const picks =
+      state.build && state.build.agentId === state.currentAgent && Array.isArray(state.build.picks)
+        ? state.build.picks
+        : [];
+    const abilities = orderedEconomyAbilities(agent, picks);
+
+    let remaining = credits - weapon.cost - shield.cost;
+    const paidLimit = mode === "full" ? Infinity : mode === "force" ? 1 : 0;
+    let paidCount = 0;
+    const chosen = [];
+    abilities.forEach((ability) => {
+      if (ability.cost === 0) {
+        chosen.push(ability);
+        return;
+      }
+      if (paidCount < paidLimit && remaining >= ability.cost) {
+        chosen.push(ability);
+        remaining -= ability.cost;
+        paidCount += 1;
+      }
+    });
+
+    const abilityCost = chosen.reduce((sum, ability) => sum + ability.cost, 0);
+    const total = weapon.cost + shield.cost + abilityCost;
+    const left = credits - total;
+    const labelMode = requested === "auto" ? mode : requested;
+
+    let note;
+    if (requested === "full" && total < 3900) {
+      note = `До фулл-закупа не хватает ${3900 - total} кр. — бери по бюджету.`;
+    } else if (requested === "force" && credits < 900) {
+      note = "На форс не хватает — играй эко и копи кредиты.";
+    } else if (mode === "full") {
+      note = "Полный закуп: винтовка, тяжёлые щиты и способности.";
+    } else if (mode === "force") {
+      note = "Форс: закупайся на этот раунд и играй агрессивно.";
+    } else {
+      note =
+        left > 0
+          ? `Эко: сохрани ${left} кр. к следующему раунду.`
+          : "Эко: играй тем, что есть, и копи на следующий раунд.";
+    }
+    if (!agent) note += " Выбери агента, чтобы учесть способности.";
+
+    return {
+      mode,
+      labelMode,
+      weapon,
+      shield,
+      abilities,
+      chosen,
+      abilityCost,
+      total,
+      left,
+      note,
+    };
+  }
+
+  function renderEconomy() {
+    const plan = economyPlan();
+
+    el.ecoCredits.textContent = String(state.credits);
+    el.ecoRange.value = String(state.credits);
+    el.ecoModeLabel.textContent = ECO_MODE_TITLES[plan.labelMode] || "Закуп";
+
+    document.querySelectorAll(".eco-mode").forEach((button) => {
+      const active = button.dataset.ecoMode === state.ecoMode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    el.ecoWeaponImg.src = plan.weapon.icon;
+    el.ecoWeaponImg.alt = plan.weapon.name;
+    el.ecoWeaponName.textContent = plan.weapon.name;
+    el.ecoWeaponCost.textContent = String(plan.weapon.cost);
+
+    el.ecoShieldName.textContent = plan.shield.name;
+    el.ecoShieldCost.textContent = String(plan.shield.cost);
+
+    el.ecoAbilities.innerHTML = "";
+    if (!plan.abilities.length) {
+      const empty = document.createElement("span");
+      empty.className = "eco-abilities__empty";
+      empty.textContent = "Выбери агента";
+      el.ecoAbilities.appendChild(empty);
+    } else {
+      plan.abilities.forEach((ability, index) => {
+        const chip = document.createElement("span");
+        chip.className = "eco-ability";
+        chip.classList.toggle("is-on", plan.chosen.includes(ability));
+        chip.classList.toggle("is-picked", ability.picked);
+        chip.title = `${ability.name} · ${ability.picked ? "в билде" : "не в билде"}`;
+
+        const rank = document.createElement("span");
+        rank.className = "eco-ability__rank";
+        rank.textContent = String(index + 1);
+
+        const icon = document.createElement("img");
+        icon.src = ability.icon;
+        icon.alt = "";
+
+        const key = document.createElement("span");
+        key.className = "eco-ability__key";
+        key.textContent = SLOT_KEY[ability.slot] || "?";
+
+        const cost = document.createElement("span");
+        cost.className = "eco-ability__cost";
+        cost.textContent = String(ability.cost);
+
+        chip.append(rank, icon, key, cost);
+        el.ecoAbilities.appendChild(chip);
+      });
+    }
+
+    el.ecoAbilityCost.textContent = String(plan.abilityCost);
+    el.ecoTotal.textContent = String(plan.total);
+    el.ecoLeft.textContent = String(plan.left);
+    el.ecoNote.textContent = plan.note;
+  }
+
+  function setEconomyCredits(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+      renderEconomy();
+      return;
+    }
+    const next = Math.max(0, Math.min(9000, Math.round(number / 100) * 100));
+    if (next === state.credits) {
+      renderEconomy();
+      return;
+    }
+    state.credits = next;
+    save();
+    renderEconomy();
+  }
+
+  function setEconomyMode(mode) {
+    if (!ECO_MODES.includes(mode)) return;
+    haptic("selection");
+    state.ecoMode = mode;
+    save();
+    renderEconomy();
   }
 
   /* ---------- прокрут ---------- */
@@ -2527,13 +3069,16 @@
 
   function setTab(tab) {
     state.tab =
-      tab === "build" || tab === "map" || tab === "challenges" ? tab : "roll";
+      tab === "build" || tab === "map" || tab === "challenges" || tab === "team"
+        ? tab
+        : "roll";
     save();
 
     document.querySelectorAll(".tab").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.tab === state.tab);
     });
     el.rollView.hidden = state.tab !== "roll";
+    el.teamView.hidden = state.tab !== "team";
     el.buildView.hidden = state.tab !== "build";
     el.mapView.hidden = state.tab !== "map";
     el.challengeView.hidden = state.tab !== "challenges";
@@ -2572,6 +3117,29 @@
     });
 
     el.spin.addEventListener("click", spin);
+    el.teamSpin.addEventListener("click", spinTeam);
+    el.teamRoster.addEventListener("click", (e) => {
+      const slot = e.target.closest(".team-slot");
+      if (!slot) return;
+      const index = Number(slot.dataset.slot);
+      if (!Number.isInteger(index)) return;
+      if (!slot.classList.contains("is-empty")) haptic("selection");
+      rerollTeamSlot(index);
+    });
+
+    el.ecoMinus.addEventListener("click", () => {
+      haptic("selection");
+      setEconomyCredits(state.credits - 100);
+    });
+    el.ecoPlus.addEventListener("click", () => {
+      haptic("selection");
+      setEconomyCredits(state.credits + 100);
+    });
+    el.ecoRange.addEventListener("input", () => setEconomyCredits(el.ecoRange.value));
+    document.querySelectorAll(".eco-mode").forEach((button) => {
+      button.addEventListener("click", () => setEconomyMode(button.dataset.ecoMode));
+    });
+
     el.buildSpin.addEventListener("click", spinBuild);
     el.challengeBtn.addEventListener("click", spinChallenge);
     el.mapRollBtn.addEventListener("click", spinMap);
@@ -2641,6 +3209,7 @@
       if (
         tag === "button" &&
         e.target !== el.spin &&
+        e.target !== el.teamSpin &&
         e.target !== el.buildSpin &&
         e.target !== el.challengeBtn &&
         e.target !== el.mapRollBtn
@@ -2650,7 +3219,8 @@
       }
 
       e.preventDefault();
-      if (state.tab === "build") spinBuild();
+      if (state.tab === "team") spinTeam();
+      else if (state.tab === "build") spinBuild();
       else if (state.tab === "map") spinMap();
       else if (state.tab === "challenges") spinChallenge();
       else spin();
@@ -2697,7 +3267,9 @@
   renderCounts();
   renderHistory();
   resetCards();
+  renderTeam();
   renderBuildAgent();
+  renderEconomy();
   renderChallenge(challengeById(state.challenge));
   renderChallengeHistory();
   renderMapSelect();

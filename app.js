@@ -1025,7 +1025,6 @@
     roleChips: $("#roleChips"),
     catChipsRow: $("#catChipsRow"),
     catChips: $("#catChips"),
-    poolTopBtn: $("#poolTopBtn"),
     pickAgentBtn: $("#pickAgentBtn"),
     pickBuildAgentBtn: $("#pickBuildAgentBtn"),
     historyList: $("#historyList"),
@@ -1043,6 +1042,10 @@
     agentPicker: $("#agentPicker"),
     agentsAll: $("#agentsAll"),
     agentsNone: $("#agentsNone"),
+    mapModal: $("#mapModal"),
+    mapPicker: $("#mapPicker"),
+    mapPoolNote: $("#mapPoolNote"),
+    mapSelectBtn: $("#mapSelectBtn"),
     challengeCard: $("#challengeCard"),
     challengeCatRow: $("#challengeCatRow"),
     challengeCat: $("#challengeCat"),
@@ -1056,7 +1059,6 @@
     challengeBtn: $("#challengeBtn"),
     challengeHistoryList: $("#challengeHistoryList"),
     challengeHistoryCount: $("#challengeHistoryCount"),
-    mapSelect: $("#mapSelect"),
     mapName: $("#mapName"),
     mapCountMeta: $("#mapCountMeta"),
     mapStage: $("#mapStage"),
@@ -1176,6 +1178,11 @@
   }
 
   function onTelegramBack() {
+    if (!el.mapModal.hidden) {
+      haptic("selection");
+      closeMapModal();
+      return;
+    }
     if (!el.modal.hidden) {
       haptic("selection");
       closePicker();
@@ -1189,7 +1196,7 @@
 
   function syncTelegramBack() {
     if (!inTelegram || !tg.BackButton) return;
-    const show = !el.modal.hidden || state.tab !== "roll";
+    const show = !el.modal.hidden || !el.mapModal.hidden || state.tab !== "roll";
     tgCall(() => (show ? tg.BackButton.show() : tg.BackButton.hide()));
   }
 
@@ -2235,7 +2242,6 @@
       save();
     }
 
-    el.mapSelect.value = map.id;
     el.mapName.textContent = map.name;
     el.mapCountMeta.textContent = `${maps.length} ${plural(maps.length, [
       "карта",
@@ -2289,7 +2295,7 @@
 
     mapRolling = true;
     el.mapRollBtn.disabled = true;
-    el.mapSelect.disabled = true;
+    el.mapSelectBtn.disabled = true;
     el.mapStage.dataset.state = "rolling";
     el.mapEmpty.classList.add("is-hidden");
     updateMapTargetUI(map, null, "searching");
@@ -2334,7 +2340,7 @@
 
       mapRolling = false;
       el.mapRollBtn.disabled = false;
-      el.mapSelect.disabled = false;
+      el.mapSelectBtn.disabled = false;
       haptic("notify", "success");
     }
 
@@ -2342,15 +2348,97 @@
   }
 
   function renderMapSelect() {
-    el.mapSelect.innerHTML = "";
+    const current = currentMap();
+    el.mapPicker.innerHTML = "";
+
     maps.forEach((map) => {
-      const option = document.createElement("option");
-      option.value = map.id;
-      option.textContent = map.name;
-      el.mapSelect.appendChild(option);
+      const isCurrent = current && map.id === current.id;
+      const count = map.sites ? map.sites.length : 0;
+      const sitesLabel = `${count} ${plural(count, ["сайт", "сайта", "сайтов"])}`;
+
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.className = "map-pick";
+      pick.dataset.map = map.id;
+      pick.classList.toggle("is-current", isCurrent);
+      pick.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+      pick.setAttribute("aria-label", `${map.name}, ${sitesLabel}`);
+
+      const thumb = document.createElement("span");
+      thumb.className = "map-pick__thumb";
+
+      const img = document.createElement("img");
+      img.src = map.image;
+      img.alt = "";
+      img.loading = "lazy";
+      img.draggable = false;
+      thumb.appendChild(img);
+
+      const check = document.createElement("span");
+      check.className = "map-pick__check";
+      check.setAttribute("aria-hidden", "true");
+      check.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+      thumb.appendChild(check);
+
+      const row = document.createElement("span");
+      row.className = "map-pick__row";
+
+      const name = document.createElement("span");
+      name.className = "map-pick__name";
+      name.textContent = map.name;
+
+      const meta = document.createElement("span");
+      meta.className = "map-pick__meta";
+      meta.textContent = isCurrent ? "Выбрана" : sitesLabel;
+
+      row.append(name, meta);
+      pick.append(thumb, row);
+      pick.addEventListener("click", () => selectMap(map.id));
+      el.mapPicker.appendChild(pick);
     });
-    const map = currentMap();
-    if (map) el.mapSelect.value = map.id;
+
+    el.mapPoolNote.textContent = `${maps.length} ${plural(maps.length, [
+      "карта",
+      "карты",
+      "карт",
+    ])} в ротации`;
+  }
+
+  function syncBodyLock() {
+    document.body.classList.toggle("no-scroll", !el.modal.hidden || !el.mapModal.hidden);
+  }
+
+  function openMapModal() {
+    if (mapRolling) return;
+    renderMapSelect();
+    el.mapModal.hidden = false;
+    syncBodyLock();
+    syncTelegramBack();
+    const active =
+      el.mapPicker.querySelector(".map-pick.is-current") || el.mapPicker.querySelector(".map-pick");
+    if (active) active.focus();
+  }
+
+  function closeMapModal() {
+    if (el.mapModal.hidden) return;
+    el.mapModal.hidden = true;
+    syncBodyLock();
+    syncTelegramBack();
+  }
+
+  function selectMap(id) {
+    if (mapRolling) return;
+    const map = maps.find((item) => item.id === id);
+    if (!map) return;
+    haptic("selection");
+    if (state.map !== map.id) {
+      state.map = map.id;
+      resetMapTarget();
+      save();
+      renderMap();
+    }
+    closeMapModal();
   }
 
   /* ---------- выбор агентов ---------- */
@@ -2445,7 +2533,7 @@
 
     renderPicker();
     el.modal.hidden = false;
-    document.body.classList.add("no-scroll");
+    syncBodyLock();
     syncTelegramBack();
     const close = el.modal.querySelector(".modal__close");
     if (close) close.focus();
@@ -2454,7 +2542,7 @@
   function closePicker() {
     if (el.modal.hidden) return;
     el.modal.hidden = true;
-    document.body.classList.remove("no-scroll");
+    syncBodyLock();
     syncTelegramBack();
   }
 
@@ -2511,13 +2599,9 @@
     el.challengeBtn.addEventListener("click", spinChallenge);
     el.mapRollBtn.addEventListener("click", spinMap);
 
-    el.mapSelect.addEventListener("change", () => {
-      if (mapRolling) return;
-      haptic("selection");
-      state.map = el.mapSelect.value;
-      resetMapTarget();
-      save();
-      renderMap();
+    el.mapSelectBtn.addEventListener("click", openMapModal);
+    el.mapModal.querySelectorAll("[data-close-map]").forEach((node) => {
+      node.addEventListener("click", closeMapModal);
     });
 
     el.mapImage.addEventListener("load", () => {
@@ -2525,7 +2609,6 @@
     });
 
     el.pickAgentBtn.addEventListener("click", () => openPicker("pool"));
-    el.poolTopBtn.addEventListener("click", () => openPicker("pool"));
     el.pickBuildAgentBtn.addEventListener("click", () => openPicker("select"));
 
     el.modal.querySelectorAll("[data-close]").forEach((node) => {
@@ -2563,11 +2646,17 @@
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !el.modal.hidden) {
-        closePicker();
-        return;
+      if (e.key === "Escape") {
+        if (!el.mapModal.hidden) {
+          closeMapModal();
+          return;
+        }
+        if (!el.modal.hidden) {
+          closePicker();
+          return;
+        }
       }
-      if (el.modal.hidden === false) return;
+      if (el.modal.hidden === false || el.mapModal.hidden === false) return;
       if (e.code !== "Space") return;
 
       const tag = (e.target.tagName || "").toLowerCase();

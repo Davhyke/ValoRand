@@ -295,29 +295,6 @@ svg {
   color: var(--red);
 }
 
-.icon-btn {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  background: rgba(20, 26, 34, 0.72);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
-}
-
-.icon-btn:hover {
-  color: var(--bone);
-  border-color: rgba(255, 70, 85, 0.65);
-  background: rgba(255, 70, 85, 0.1);
-}
-
 .tabs {
   display: flex;
   align-items: center;
@@ -363,7 +340,7 @@ svg {
 .mode:focus-visible,
 .chip:focus-visible,
 .cta:focus-visible,
-.icon-btn:focus-visible,
+.map-select:focus-visible,
 .ghost-btn:focus-visible,
 .link:focus-visible,
 .hist-dot:focus-visible,
@@ -1976,10 +1953,12 @@ svg {
 }
 
 .map-select {
+  appearance: none;
   position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
+  width: 100%;
   height: 48px;
   margin-bottom: 12px;
   padding: 0 13px;
@@ -1987,6 +1966,9 @@ svg {
   border: 1px solid rgba(236, 232, 225, 0.08);
   background: linear-gradient(160deg, rgba(28, 37, 48, 0.86), rgba(20, 26, 34, 0.86));
   box-shadow: inset 0 1px 0 rgba(236, 232, 225, 0.045);
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -1995,9 +1977,9 @@ svg {
   border-color: rgba(255, 70, 85, 0.42);
 }
 
-.map-select:focus-within {
-  border-color: rgba(255, 70, 85, 0.68);
-  box-shadow: 0 0 0 3px rgba(255, 70, 85, 0.12);
+.map-select:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .map-select__pin {
@@ -2043,24 +2025,8 @@ svg {
   stroke-width: 2.2;
 }
 
-.map-select select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  border: 0;
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.map-select select:disabled {
-  cursor: default;
-}
-
-.map-select select option {
-  background: var(--bone);
-  color: var(--ink);
+.map-select:focus-visible {
+  border-color: rgba(255, 70, 85, 0.68);
 }
 
 .map-stage {
@@ -2737,6 +2703,155 @@ svg {
   gap: 16px;
 }
 
+.modal__note {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* выбор карты */
+
+.map-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 70, 85, 0.5) transparent;
+}
+
+.map-pick {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 16px;
+  border: 1px solid rgba(236, 232, 225, 0.08);
+  background: linear-gradient(165deg, rgba(28, 37, 48, 0.62), rgba(16, 22, 29, 0.62));
+  color: var(--bone);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.map-pick:hover {
+  border-color: rgba(236, 232, 225, 0.24);
+  background: linear-gradient(165deg, rgba(28, 37, 48, 0.9), rgba(16, 22, 29, 0.9));
+}
+
+.map-pick:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+.map-pick.is-current {
+  border-color: rgba(255, 70, 85, 0.72);
+  background: linear-gradient(165deg, rgba(255, 70, 85, 0.16), rgba(255, 70, 85, 0.05));
+  box-shadow: 0 0 22px rgba(255, 70, 85, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.map-pick__thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1px solid rgba(236, 232, 225, 0.06);
+  background: radial-gradient(90% 90% at 50% 45%, #1c2733 0%, #0d131a 100%);
+}
+
+.map-pick__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 4px;
+  display: block;
+  filter: saturate(0.85) brightness(1.04);
+  -webkit-user-drag: none;
+  pointer-events: none;
+  transition: transform 0.2s var(--ease);
+}
+
+.map-pick:hover .map-pick__thumb img {
+  transform: scale(1.04);
+}
+
+.map-pick__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px 2px;
+  min-width: 0;
+}
+
+.map-pick__name {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-pick__meta {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.map-pick.is-current .map-pick__meta {
+  color: var(--red);
+}
+
+.map-pick__check {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: rgba(12, 16, 21, 0.8);
+  border: 1px solid rgba(236, 232, 225, 0.14);
+  color: var(--dim);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.map-pick__check svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3;
+}
+
+.map-pick.is-current .map-pick__check {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--ink);
+}
+
 /* =========================================================
    АДАПТИВ
    ========================================================= */
@@ -2851,6 +2966,16 @@ svg {
   .tab {
     font-size: 11.5px;
   }
+
+  .chips-row {
+    overflow: visible;
+  }
+
+  .chips {
+    flex-wrap: wrap;
+    width: auto;
+    min-width: 0;
+  }
 }
 
 @media (max-height: 830px) {
@@ -2890,8 +3015,12 @@ svg {
   }
 }
 
-/* Десктоп с невысоким окном: карта чуть компактнее, чтобы карточка цели помещалась без прокрутки. */
+/* Десктоп с невысоким окном: чипы могут занимать две строки, поэтому хиро и карта чуть компактнее. */
 @media (min-width: 720px) and (max-height: 830px) {
+  .hero {
+    height: clamp(260px, 41.5vh, 398px);
+  }
+
   .map-stage {
     width: min(100%, calc(100dvh - 524px));
     margin-inline: auto;

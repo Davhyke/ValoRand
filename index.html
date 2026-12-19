@@ -422,13 +422,22 @@
               <span class="title-row__meta" id="skinsMeta"></span>
             </div>
 
-            <div
-              class="chips-row skins-weapons-row"
-              role="group"
-              aria-label="Оружие для скина"
+            <button
+              class="map-select skin-weapon-select"
+              id="skinWeaponSelectBtn"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="skinWeaponModal"
             >
-              <div class="chips" id="skinWeaponChips"></div>
-            </div>
+              <img class="skin-weapon-select__icon" id="skinWeaponSelectIcon" alt="" width="30" height="18" />
+              <span class="map-select__name" id="skinWeaponSelectName">—</span>
+              <span class="map-select__hint">
+                Сменить
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </span>
+            </button>
 
             <article class="skin-card is-empty" id="skinCard" aria-live="polite">
               <div class="skin-card__glow" aria-hidden="true"></div>
@@ -696,6 +705,39 @@
         <footer class="modal__foot">
           <span class="modal__note" id="mapPoolNote"></span>
           <button class="cta cta--sm" data-close-map="1" type="button">
+            <span class="cta__label">Готово</span>
+          </button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- ============ ВЫБОР ОРУЖИЯ ДЛЯ СКИНОВ ============ -->
+    <div class="modal" id="skinWeaponModal" hidden>
+      <div class="modal__backdrop" data-close-skin-weapon="1"></div>
+      <div
+        class="modal__panel modal__panel--skin-weapons"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="skinWeaponModalTitle"
+      >
+        <header class="modal__head">
+          <div>
+            <h2 id="skinWeaponModalTitle">Выбор оружия</h2>
+            <p>Выбери оружие, для которого будем крутить скин.</p>
+          </div>
+          <button
+            class="modal__close"
+            data-close-skin-weapon="1"
+            type="button"
+            aria-label="Закрыть"
+          >
+            ×
+          </button>
+        </header>
+        <div class="skin-weapon-picker" id="skinWeaponPicker"></div>
+        <footer class="modal__foot">
+          <span class="modal__note" id="skinWeaponPoolNote"></span>
+          <button class="cta cta--sm" data-close-skin-weapon="1" type="button">
             <span class="cta__label">Готово</span>
           </button>
         </footer>

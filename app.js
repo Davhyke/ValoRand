@@ -1042,7 +1042,12 @@
     mapView: $("#mapView"),
     challengeView: $("#challengeView"),
     skinsMeta: $("#skinsMeta"),
-    skinWeaponChips: $("#skinWeaponChips"),
+    skinWeaponSelectBtn: $("#skinWeaponSelectBtn"),
+    skinWeaponSelectIcon: $("#skinWeaponSelectIcon"),
+    skinWeaponSelectName: $("#skinWeaponSelectName"),
+    skinWeaponModal: $("#skinWeaponModal"),
+    skinWeaponPicker: $("#skinWeaponPicker"),
+    skinWeaponPoolNote: $("#skinWeaponPoolNote"),
     skinCard: $("#skinCard"),
     skinTierName: $("#skinTierName"),
     skinPickBtn: $("#skinPickBtn"),
@@ -1301,6 +1306,11 @@
   }
 
   function onTelegramBack() {
+    if (!el.skinWeaponModal.hidden) {
+      haptic("selection");
+      closeSkinWeaponModal();
+      return;
+    }
     if (!el.skinModal.hidden) {
       haptic("selection");
       closeSkinModal();
@@ -1325,7 +1335,11 @@
   function syncTelegramBack() {
     if (!inTelegram || !tg.BackButton) return;
     const show =
-      !el.skinModal.hidden || !el.modal.hidden || !el.mapModal.hidden || state.tab !== "roll";
+      !el.skinWeaponModal.hidden ||
+      !el.skinModal.hidden ||
+      !el.modal.hidden ||
+      !el.mapModal.hidden ||
+      state.tab !== "roll";
     tgCall(() => (show ? tg.BackButton.show() : tg.BackButton.hide()));
   }
 
@@ -3018,7 +3032,10 @@
   function syncBodyLock() {
     document.body.classList.toggle(
       "no-scroll",
-      !el.skinModal.hidden || !el.modal.hidden || !el.mapModal.hidden
+      !el.skinWeaponModal.hidden ||
+        !el.skinModal.hidden ||
+        !el.modal.hidden ||
+        !el.mapModal.hidden
     );
   }
 
@@ -3241,66 +3258,119 @@
     save();
   }
 
-  function keepSkinChipVisible(chip) {
-    if (!chip) return;
-    const row = chip.closest(".chips-row");
-    if (!row) return;
-    const chipRect = chip.getBoundingClientRect();
-    const rowRect = row.getBoundingClientRect();
-    if (!chipRect.width) return;
-    const target =
-      row.scrollLeft +
-      (chipRect.left - rowRect.left) -
-      (row.clientWidth - chipRect.width) / 2;
-    row.scrollLeft = Math.max(0, target);
+  function renderSkinWeaponSelect() {
+    const weapon = currentSkinWeapon();
+    el.skinWeaponSelectIcon.src = weapon.icon || "";
+    el.skinWeaponSelectIcon.alt = "";
+    el.skinWeaponSelectName.textContent = weapon.name;
+    el.skinWeaponSelectBtn.disabled = skinRolling;
+    el.skinWeaponSelectBtn.setAttribute(
+      "aria-label",
+      weapon.id
+        ? `Оружие для скина: ${weapon.name}. Сменить`
+        : "Выбрать оружие для скина"
+    );
   }
 
-  function centerActiveSkinChip() {
-    keepSkinChipVisible(el.skinWeaponChips.querySelector(".chip.is-active"));
-  }
-
-  function renderSkinWeaponChips() {
+  function renderSkinWeaponPicker() {
+    const list = skinsWeapons();
     const weaponNow = currentSkinWeapon();
-    el.skinWeaponChips.innerHTML = "";
+    el.skinWeaponPicker.innerHTML = "";
 
-    skinsWeapons().forEach((weapon) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chip";
-      btn.dataset.weapon = weapon.id;
-      const active = weapon.id === weaponNow.id;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", String(active));
+    list.forEach((weapon) => {
+      const isCurrent = weapon.id === weaponNow.id;
+      const count = (skinsByWeapon.get(weapon.id) || []).length;
+      const countLabel = `${count} ${plural(count, [
+        "скин",
+        "скина",
+        "скинов",
+      ])}`;
 
-      const icon = document.createElement("img");
-      icon.className = "chip__icon chip__weapon-icon";
-      icon.src = weapon.icon;
-      icon.alt = "";
-      icon.width = 24;
-      icon.height = 12;
-      const label = document.createElement("span");
-      label.textContent = weapon.name;
-      btn.append(icon, label);
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.className = "map-pick weapon-pick";
+      pick.dataset.weapon = weapon.id;
+      pick.classList.toggle("is-current", isCurrent);
+      pick.setAttribute("aria-pressed", String(isCurrent));
+      pick.setAttribute("aria-label", `${weapon.name}, ${countLabel}`);
 
-      btn.addEventListener("click", () => {
-        if (skinRolling) return;
-        haptic("selection");
-        if (state.skinWeapon !== weapon.id) {
-          state.skinWeapon = weapon.id;
-          if (state.skinCurrent) {
-            const skin = skinById.get(state.skinCurrent);
-            if (!skin || skin.weapon !== weapon.id) state.skinCurrent = null;
-          }
-          save();
-          renderSkinWeaponChips();
-          centerActiveSkinChip();
-          renderSkinCard(currentSkin());
-          renderSkinCounts();
-        }
-      });
+      const stage = document.createElement("span");
+      stage.className = "weapon-pick__stage";
 
-      el.skinWeaponChips.appendChild(btn);
+      const img = document.createElement("img");
+      img.src = weapon.icon;
+      img.alt = "";
+      img.loading = "lazy";
+      img.draggable = false;
+      stage.appendChild(img);
+
+      const check = document.createElement("span");
+      check.className = "map-pick__check";
+      check.setAttribute("aria-hidden", "true");
+      check.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+      stage.appendChild(check);
+
+      const row = document.createElement("span");
+      row.className = "map-pick__row";
+
+      const name = document.createElement("span");
+      name.className = "map-pick__name";
+      name.textContent = weapon.name;
+
+      const meta = document.createElement("span");
+      meta.className = "map-pick__meta";
+      meta.textContent = isCurrent ? "Выбрано" : countLabel;
+
+      row.append(name, meta);
+      pick.append(stage, row);
+      pick.addEventListener("click", () => selectSkinWeapon(weapon.id));
+      el.skinWeaponPicker.appendChild(pick);
     });
+
+    el.skinWeaponPoolNote.textContent = `${list.length} ${plural(
+      list.length,
+      ["оружие", "оружия", "оружий"]
+    )} со скинами`;
+  }
+
+  function openSkinWeaponModal() {
+    if (skinRolling) return;
+    renderSkinWeaponPicker();
+    el.skinWeaponModal.hidden = false;
+    syncBodyLock();
+    syncTelegramBack();
+    const active =
+      el.skinWeaponPicker.querySelector(".weapon-pick.is-current") ||
+      el.skinWeaponPicker.querySelector(".weapon-pick");
+    if (active) active.focus();
+  }
+
+  function closeSkinWeaponModal() {
+    if (el.skinWeaponModal.hidden) return;
+    el.skinWeaponModal.hidden = true;
+    syncBodyLock();
+    syncTelegramBack();
+  }
+
+  function selectSkinWeapon(id) {
+    if (skinRolling) return;
+    const weapon = skinsWeapons().find((item) => item.id === id);
+    if (!weapon) return;
+    haptic("selection");
+    if (state.skinWeapon !== weapon.id) {
+      state.skinWeapon = weapon.id;
+      if (state.skinCurrent) {
+        const skin = skinById.get(state.skinCurrent);
+        if (!skin || skin.weapon !== weapon.id) state.skinCurrent = null;
+      }
+      save();
+      renderSkinWeaponSelect();
+      renderSkinCard(currentSkin());
+      renderSkinCounts();
+    }
+    closeSkinWeaponModal();
+    el.skinWeaponSelectBtn.focus();
   }
 
   function renderSkinCard(skin) {
@@ -3346,6 +3416,7 @@
     el.skinPoolCount.textContent = `${pool} / ${total}`;
     el.skinSpin.disabled = skinRolling || pool === 0;
     el.skinPickBtn.disabled = skinRolling;
+    el.skinWeaponSelectBtn.disabled = skinRolling;
     el.skinsMeta.textContent = `${SKINS.length} ${plural(SKINS.length, [
       "скин",
       "скина",
@@ -3359,10 +3430,9 @@
   }
 
   function renderSkinsTab() {
-    renderSkinWeaponChips();
+    renderSkinWeaponSelect();
     renderSkinCard(currentSkin());
     renderSkinCounts();
-    requestAnimationFrame(centerActiveSkinChip);
   }
 
   async function spinSkins() {
@@ -3374,6 +3444,7 @@
     skinRolling = true;
     el.skinSpin.disabled = true;
     el.skinPickBtn.disabled = true;
+    el.skinWeaponSelectBtn.disabled = true;
     haptic("impact", "medium");
 
     const previous = currentSkin();
@@ -3386,6 +3457,7 @@
     save();
     skinRolling = false;
     renderSkinCounts();
+    renderSkinWeaponSelect();
     haptic("notify", "success");
   }
 
@@ -3595,7 +3667,6 @@
     syncBodyLock();
     syncTelegramBack();
     syncSkinPoolUI();
-    centerActiveSkinChip();
   }
 
   function resetSkinFilters() {
@@ -3721,6 +3792,12 @@
     el.skinModal.querySelectorAll("[data-close-skins]").forEach((node) => {
       node.addEventListener("click", closeSkinModal);
     });
+    el.skinWeaponSelectBtn.addEventListener("click", openSkinWeaponModal);
+    el.skinWeaponModal
+      .querySelectorAll("[data-close-skin-weapon]")
+      .forEach((node) => {
+        node.addEventListener("click", closeSkinWeaponModal);
+      });
     el.skinSelectAll.addEventListener("click", () => {
       if (!el.skinSelectAll.disabled) haptic("selection");
       setVisibleSkinTiles(true);
@@ -3799,6 +3876,10 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        if (!el.skinWeaponModal.hidden) {
+          closeSkinWeaponModal();
+          return;
+        }
         if (!el.skinModal.hidden) {
           closeSkinModal();
           return;
@@ -3815,7 +3896,8 @@
       if (
         el.modal.hidden === false ||
         el.mapModal.hidden === false ||
-        el.skinModal.hidden === false
+        el.skinModal.hidden === false ||
+        el.skinWeaponModal.hidden === false
       ) {
         return;
       }

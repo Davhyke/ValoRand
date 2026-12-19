@@ -3476,20 +3476,86 @@ svg {
    СКИНЫ
    ========================================================= */
 
-.skins-weapons-row {
+.skin-weapon-select {
+  height: 46px;
   margin-bottom: 10px;
 }
 
-.chip__weapon-icon {
-  width: 24px;
-  height: 12px;
+.skin-weapon-select__icon {
+  flex: none;
+  width: 30px;
+  height: 18px;
   object-fit: contain;
-  opacity: 0.7;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+  pointer-events: none;
 }
 
-.chip.is-active .chip__weapon-icon,
-.chip:hover .chip__weapon-icon {
-  opacity: 1;
+/* выбор оружия для скинов */
+
+.modal__panel--skin-weapons {
+  width: min(480px, 100%);
+}
+
+.skin-weapon-picker {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 70, 85, 0.5) transparent;
+}
+
+.weapon-pick__stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 72px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(236, 232, 225, 0.08);
+  background: radial-gradient(90% 95% at 50% 45%, #1c2733 0%, #0d131a 100%);
+  overflow: hidden;
+}
+
+.weapon-pick.is-current .weapon-pick__stage {
+  background: radial-gradient(90% 95% at 50% 45%, rgba(255, 70, 85, 0.22) 0%, #10161d 100%);
+}
+
+.weapon-pick__stage img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+  -webkit-user-drag: none;
+  pointer-events: none;
+  transition: transform 0.25s var(--ease);
+}
+
+.weapon-pick:hover .weapon-pick__stage img {
+  transform: scale(1.06);
+}
+
+@media (max-width: 380px) {
+  .weapon-pick .map-pick__row {
+    gap: 3px;
+  }
+
+  .weapon-pick .map-pick__name {
+    font-size: 15px;
+  }
+
+  .weapon-pick .map-pick__meta {
+    font-size: 7px;
+    letter-spacing: 0.04em;
+  }
 }
 
 .skin-card {
@@ -3497,7 +3563,7 @@ svg {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: clamp(300px, 47vh, 420px);
+  height: clamp(272px, 43vh, 420px);
   border-radius: 22px;
   overflow: hidden;
   isolation: isolate;
@@ -4148,16 +4214,6 @@ svg {
     width: auto;
     min-width: 0;
   }
-
-  /* оружие для скинов всегда одной прокручиваемой строкой */
-  .skins-weapons-row {
-    overflow-x: auto;
-  }
-
-  .skins-weapons-row .chips {
-    flex-wrap: nowrap;
-    width: max-content;
-  }
 }
 
 @media (max-height: 830px) {
@@ -4232,6 +4288,7 @@ svg {
   .skin-card__glow,
   .skin-pick,
   .skin-pick__media img,
+  .weapon-pick__stage img,
   .skin-search,
   .skin-search__clear {
     transition: none;
